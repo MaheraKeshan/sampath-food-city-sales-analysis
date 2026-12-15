@@ -190,7 +190,7 @@ classDiagram
 | `src/sampath_sales/config.py` | File locations and CSV headers |
 | `scripts/generate_sample_data.py` | Sample and large-dataset generator |
 | `tests/` | Automated test suite |
-| `docs/` | Detailed design, SOLID, patterns and testing documents |
+| `docs/` | Architecture and cleanup notes, plus original design artifacts |
 
 ### Design Patterns and Principles at a Glance
 
@@ -205,7 +205,7 @@ classDiagram
 | **Interface segregation** | Loaders only read; writing lives separately in `storage.py` |
 | **Dependency inversion** | Commands receive input, output, clock and paths through `AppContext` |
 
-Full explanations, with code from this project, are in [docs/SOLID_PRINCIPLES.md](docs/SOLID_PRINCIPLES.md) and [docs/DESIGN_PATTERNS.md](docs/DESIGN_PATTERNS.md).
+This README summarizes the principles and patterns used here; [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the implementation and how to extend it.
 
 ### Project Structure
 
@@ -216,7 +216,7 @@ Full explanations, with code from this project, are in [docs/SOLID_PRINCIPLES.md
 ├── tests/                        pytest suite
 ├── scripts/generate_sample_data.py
 ├── data/                         sample CSV files
-├── docs/                         architecture, SOLID, patterns, testing, cleanup notes
+├── docs/                         architecture, cleanup notes, original design artifacts
 ├── examples/clean_code/          before/after clean-code examples
 ├── pyproject.toml
 ├── requirements.txt
@@ -560,7 +560,7 @@ $env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
 
 Tests run against temporary folders with scripted input and a fixed date, so they never touch your real data, need no display, and give the same result every day.
 
-A GitHub Actions workflow runs the suite on Python 3.10, 3.11, 3.12 and 3.13 for every push and pull request. See [docs/TESTING.md](docs/TESTING.md) for the test plan and bug-regression tests.
+The test files and coverage areas above document the current test plan and regression coverage.
 
 ---
 
@@ -569,9 +569,6 @@ A GitHub Actions workflow runs the suite on Python 3.10, 3.11, 3.12 and 3.13 for
 | Document | Contents |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, data structures, large-file strategy, how to extend |
-| [docs/SOLID_PRINCIPLES.md](docs/SOLID_PRINCIPLES.md) | Each SOLID principle explained with code from this project, plus honest shortcomings |
-| [docs/DESIGN_PATTERNS.md](docs/DESIGN_PATTERNS.md) | Factory, Singleton and Command in detail, and other patterns that would fit |
-| [docs/TESTING.md](docs/TESTING.md) | Test plan, test-to-case mapping, bug regression table |
 | [docs/CLEANUP_NOTES.md](docs/CLEANUP_NOTES.md) | History: what each original file became and which bugs were fixed |
 | [examples/clean_code/](examples/clean_code/README.md) | Runnable before/after clean-code examples |
 
@@ -625,6 +622,6 @@ This project is released under the MIT License. See the [LICENSE](./LICENSE) fil
 **Mahera Keshan**
 
 - GitHub: [@MaheraKeshan](https://github.com/MaheraKeshan)
-- Repository: [sampath-food-city-sales-analysis](https://github.com/MaheraKeshan/git init)
+- Repository: [sampath-food-city-sales-analysis](https://github.com/MaheraKeshan/sampath-food-city-sales-analysis)
 
 If you find this project useful, consider giving the repository a ⭐.
