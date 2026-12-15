@@ -121,9 +121,25 @@ def test_median_of_even_count_is_mean_of_middle_pair():
     assert summary.median == 2.5
 
 
-def test_negative_amounts_are_rejected():
+@pytest.mark.parametrize(
+    "amount", ["0", "-1", "nan", "inf", "-inf", "1e999", "not-a-number"]
+)
+def test_invalid_sale_amounts_are_rejected(amount):
     with pytest.raises(ValueError):
-        analysis.parse_sale(["B1", "P1", "-1", "2024-12-01"])
+        analysis.parse_sale(["B1", "P1", amount, "2024-12-01"])
+
+
+def test_iter_sales_skips_invalid_amounts_without_corrupting_totals():
+    rows = [
+        ["B1", "P1", "10", "2024-12-01"],
+        ["B1", "P1", "nan", "2024-12-01"],
+        ["B1", "P1", "inf", "2024-12-01"],
+        ["B1", "P1", "0", "2024-12-01"],
+    ]
+
+    parsed = list(analysis.iter_sales(rows))
+    assert len(parsed) == 1
+    assert analysis.total_summary(parsed) == analysis.TotalSummary(1, 10.0)
 
 
 def test_large_dataset_streams_through_all_analyses(tmp_path):

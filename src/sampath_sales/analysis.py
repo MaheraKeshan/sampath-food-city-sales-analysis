@@ -7,6 +7,7 @@ same code works on a 200-row sample or a million-row file streamed from disk.
 from __future__ import annotations
 
 import logging
+import math
 import statistics
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -43,8 +44,8 @@ def parse_sale(row: Sequence[str]) -> Sale:
     if len(row) < 4:
         raise ValueError(f"expected 4 columns, got {len(row)}")
     amount = float(row[2])
-    if amount < 0:
-        raise ValueError(f"negative amount: {amount}")
+    if not math.isfinite(amount) or amount <= 0:
+        raise ValueError(f"amount must be a finite positive number: {row[2]!r}")
     return Sale(row[0].strip(), row[1].strip(), amount, parse_date(row[3]))
 
 
