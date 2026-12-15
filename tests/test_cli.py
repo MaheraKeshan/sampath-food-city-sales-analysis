@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from sampath_sales import cli
 from sampath_sales.auth import authenticate, hash_password, verify_password
 from sampath_sales.commands import AppContext
@@ -54,7 +56,7 @@ def test_unknown_user_is_rejected(paths):
 
 
 def test_password_hashing_round_trip():
-    stored = hash_password("s3cret", iterations=1000)
+    stored = hash_password("s3cret")
     assert "s3cret" not in stored
     assert verify_password("s3cret", stored)
     assert not verify_password("S3cret", stored)
@@ -65,8 +67,37 @@ def test_hashes_are_salted():
 
 
 def test_malformed_stored_hash_never_matches():
-    for bad in ["", "plaintext", "a$b$c", "pbkdf2_sha256$x$y$z", "md5$1$AA==$AA=="]:
+    bad_hashes = [
+        "",
+        "plaintext",
+        "a$b$c",
+        "pbkdf2_sha256$x$y$z",
+        "md5$1$AA==$AA==",
+        "pbkdf2_sha256$0$YQ==$YQ==",
+        "pbkdf2_sha256$-1$YQ==$YQ==",
+        "pbkdf2_sha256$not-an-int$YQ==$YQ==",
+        "pbkdf2_sha256$1000001$YQ==$YQ==",
+    ]
+    for bad in bad_hashes:
         assert verify_password("anything", bad) is False
+
+
+def test_excessive_iterations_are_rejected_before_pbkdf2(monkeypatch):
+    calls = []
+
+    def record_pbkdf2(*args, **kwargs):
+        calls.append((args, kwargs))
+        return b""
+
+    monkeypatch.setattr("sampath_sales.auth.hashlib.pbkdf2_hmac", record_pbkdf2)
+    assert verify_password("anything", "pbkdf2_sha256$1000001$YQ==$YQ==") is False
+    assert calls == []
+
+
+@pytest.mark.parametrize("iterations", [0, -1, 1_000_001])
+def test_hash_password_rejects_iterations_outside_policy(iterations):
+    with pytest.raises(ValueError):
+        hash_password("secret", iterations=iterations)
 
 
 # --------------------------------------------------------------------- menu
