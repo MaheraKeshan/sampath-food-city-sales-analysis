@@ -1,0 +1,630 @@
+# 🛒 Sampath Food City Sales Analysis
+
+<p align="left">
+  <img src="https://img.shields.io/badge/Python-3.10%2B-blue?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+"/>
+  <img src="https://img.shields.io/badge/CLI-Command--Line%20App-black?style=flat-square" alt="Command-line application"/>
+  <img src="https://img.shields.io/badge/Matplotlib-Charts-11557C?style=flat-square" alt="Matplotlib"/>
+  <img src="https://img.shields.io/badge/PBKDF2-Password%20Hashing-6BA81E?style=flat-square" alt="PBKDF2 password hashing"/>
+  <img src="https://img.shields.io/badge/CSV-Streaming%20Data%20Store-orange?style=flat-square" alt="CSV data store"/>
+  <img src="https://img.shields.io/badge/Tests-Pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="Pytest"/>
+  <img src="https://github.com/MaheraKeshan/sampath-food-city-sales-analysis/actions/workflows/tests.yml/badge.svg" alt="Tests workflow status"/>
+  <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT license"/>
+</p>
+
+A secure, login-protected **command-line sales analysis system** for a supermarket network, built with **Python, the standard-library `csv` module, and Matplotlib**.
+
+Managers can record branches and sales, then produce branch, product, weekly and network-wide analyses with charts. Data is streamed from disk, so the same code handles a 200-row demo file and a million-row dataset in a few megabytes of memory.
+
+**Focus areas:** object-oriented design, SOLID principles, design patterns (Factory, Singleton, Command), clean code, large-file processing, input validation, password security, and automated testing.
+
+---
+
+## 📑 Table of Contents
+
+- [🚀 Project Overview](#-project-overview)
+- [✨ Features](#-features)
+- [🧰 Technology Stack](#-technology-stack)
+- [🧱 Architecture](#-architecture)
+- [🔧 Installation and Setup](#-installation-and-setup)
+- [🔩 Configuration](#-configuration)
+- [📖 Using the Application](#-using-the-application)
+- [💾 Data Management](#-data-management)
+- [🔒 Security](#-security)
+- [🧪 Testing](#-testing)
+- [📚 Further Documentation](#-further-documentation)
+- [🚧 Development Roadmap](#-development-roadmap)
+- [🤝 Contributing](#-contributing)
+- [📄 License](#-license)
+- [👨‍💻 Author](#-author)
+
+---
+
+## 🚀 Project Overview
+
+Sampath Food City is modelled on a Sri Lankan supermarket chain whose branches record every transaction at a point-of-sale system. At the end of each month the data is analysed to support management decisions. Doing that on paper is slow and error-prone, so this project provides a small, reliable tool that does it automatically.
+
+Users log in, add branches and sales, and run analyses from a numbered menu. Every result is printed as text, and most are also drawn as a chart.
+
+The application emphasizes:
+
+- Clear separation between data access, analysis, presentation and the menu.
+- Design patterns applied where they solve a real problem, not for decoration.
+- Streaming file handling that scales to very large CSV files.
+- Defensive input validation: bad data is rejected with a clear message and never saved.
+- Secure credential handling with salted password hashes.
+- A thorough automated test suite that needs no display and never touches real data.
+
+I built it as a personal project to practise object-oriented design and testing in Python.
+
+## ✨ Features
+
+### 📊 Sales Analysis
+
+- **Branch analysis:** total and average sales for one branch, optionally limited to one `YYYY-MM` month, with a histogram.
+- **Product analysis:** average, maximum, minimum and median sale amount for a product, with a box plot.
+- **Weekly analysis:** network sales for the current Monday-to-Sunday week, with total, average per day and average per sale.
+- **Total sales:** number of sales and their combined value.
+- **All branches:** per-branch totals (optionally for one month), including branches with no sales, with a bar chart.
+
+### 📝 Data Entry
+
+- Add new branches (blank fields and duplicate IDs rejected).
+- Add new sales (branch and product must exist; amount must be a finite positive number; dated automatically).
+- Append-only writes, so existing records are never rewritten or lost.
+
+### 🔐 Authentication
+
+- Username and password login with three attempts.
+- PBKDF2-HMAC-SHA256 salted password hashes; no plain-text passwords.
+- Hidden password entry.
+- Constant-time hash comparison.
+
+### 📦 Large Dataset Handling
+
+- Generator-based CSV reading: one row at a time.
+- Optional chunked loading for batch processing.
+- Single-pass analyses that work on streams.
+- Malformed rows are skipped with a logged warning instead of crashing a run.
+- A data generator that creates files of any size.
+
+### ⚙️ Development
+
+- Layered, modular package under `src/`.
+- Dependency injection for easy testing.
+- 64 automated tests with pytest.
+- GitHub Actions workflow running the tests on Python 3.10 to 3.13.
+
+---
+
+## 🧰 Technology Stack
+
+| Category | Technology |
+|---|---|
+| Programming Language | Python 3.10+ |
+| Charts | Matplotlib |
+| Data Storage | CSV files (standard-library `csv`) |
+| Statistics | Python `statistics` module |
+| Password Hashing | PBKDF2-HMAC-SHA256 (`hashlib`) |
+| Command-line Parsing | `argparse` |
+| Testing | Pytest |
+| Continuous Integration | GitHub Actions |
+| Version Control | Git and GitHub |
+
+The only runtime dependency is Matplotlib.
+
+---
+
+## 🧱 Architecture
+
+The application is layered so that each part has one job and depends only on the layer beneath it.
+
+```mermaid
+flowchart LR
+    CLI["cli.py<br/>login + menu"] --> CMD["commands.py<br/>Command pattern"]
+    CLI --> AUTH["auth.py<br/>password hashing"]
+    CMD --> ANA["analysis.py<br/>pure functions"]
+    CMD --> PLT["plots.py<br/>matplotlib charts"]
+    CMD --> LOAD["data_loader.py<br/>Factory + Singleton"]
+    CMD --> STO["storage.py<br/>append CSV rows"]
+    AUTH --> LOAD
+    LOAD --> CSV[("CSV files<br/>data/")]
+    STO --> CSV
+```
+
+```mermaid
+classDiagram
+    direction TB
+    class DataLoader {
+        <<abstract>>
+        +file_path
+        +iter_rows()* Iterator
+        +load_data() list
+        +load_data_in_chunks(chunk_size) Iterator
+    }
+    class CSVDataLoader {
+        +iter_rows() Iterator
+    }
+    class DataLoaderFactory {
+        <<singleton>>
+        +register(extension, loader_class)$
+        +create_loader(file_path) DataLoader
+    }
+    DataLoader <|-- CSVDataLoader
+    DataLoaderFactory ..> DataLoader : creates
+    class AppContext {
+        +paths
+        +show_plots
+        +input_fn
+        +output_fn
+        +today_fn
+        +rows(file_path)
+        +sales() Iterator
+    }
+    AppContext --> DataLoaderFactory : uses
+    class Command {
+        <<abstract>>
+        +context
+        +execute()*
+    }
+    Command --> AppContext : receives
+    Command <|-- AddBranchCommand
+    Command <|-- AddSaleCommand
+    Command <|-- MonthlySalesAnalysisCommand
+    Command <|-- PriceAnalysisCommand
+    Command <|-- WeeklySalesAnalysisCommand
+    Command <|-- TotalSalesAmountAnalysisCommand
+    Command <|-- AllBranchesMonthlySalesAnalysisCommand
+```
+
+### Main Application Components
+
+| Component | Responsibility |
+|---|---|
+| `src/sampath_sales/cli.py` | Argument parsing, login loop and main menu |
+| `src/sampath_sales/commands.py` | `AppContext` and one `Command` class per menu action |
+| `src/sampath_sales/analysis.py` | Pure analysis functions and result objects (no I/O) |
+| `src/sampath_sales/plots.py` | Matplotlib charts, imported lazily |
+| `src/sampath_sales/data_loader.py` | `DataLoader`, `CSVDataLoader` and the singleton `DataLoaderFactory` |
+| `src/sampath_sales/storage.py` | Safe CSV creation and appending |
+| `src/sampath_sales/auth.py` | Password hashing, verification and authentication |
+| `src/sampath_sales/config.py` | File locations and CSV headers |
+| `scripts/generate_sample_data.py` | Sample and large-dataset generator |
+| `tests/` | Automated test suite |
+| `docs/` | Detailed design, SOLID, patterns and testing documents |
+
+### Design Patterns and Principles at a Glance
+
+| Pattern / principle | Where it is used |
+|---|---|
+| **Factory** | `DataLoaderFactory.create_loader()` picks a loader from the file extension |
+| **Singleton** | `DataLoaderFactory` has exactly one shared instance |
+| **Command** | Every menu action is a `Command` subclass with `execute()` |
+| **Single responsibility** | Analysis maths, charts, storage, login and menu are separate modules |
+| **Open/closed** | New file type: `DataLoaderFactory.register(...)`. New menu action: one `Command` subclass and one `MENU` entry |
+| **Liskov substitution** | Any `DataLoader` or `Command` subclass can replace its base class |
+| **Interface segregation** | Loaders only read; writing lives separately in `storage.py` |
+| **Dependency inversion** | Commands receive input, output, clock and paths through `AppContext` |
+
+Full explanations, with code from this project, are in [docs/SOLID_PRINCIPLES.md](docs/SOLID_PRINCIPLES.md) and [docs/DESIGN_PATTERNS.md](docs/DESIGN_PATTERNS.md).
+
+### Project Structure
+
+```text
+.
+├── .github/workflows/tests.yml   CI: runs pytest on Python 3.10-3.13
+├── src/sampath_sales/            application package
+├── tests/                        pytest suite
+├── scripts/generate_sample_data.py
+├── data/                         sample CSV files
+├── docs/                         architecture, SOLID, patterns, testing, cleanup notes
+├── examples/clean_code/          before/after clean-code examples
+├── pyproject.toml
+├── requirements.txt
+└── requirements-dev.txt
+```
+
+---
+
+## 🔧 Installation and Setup
+
+### Requirements
+
+- Python 3.10 or newer (tested locally on 3.11, 3.12 and 3.13; CI also covers 3.10)
+- pip
+- Git
+- A desktop session if you want charts to open (otherwise use `--no-plots`)
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/MaheraKeshan/sampath-food-city-sales-analysis.git
+
+cd sampath-food-city-sales-analysis
+```
+
+### 2. Create a Virtual Environment
+
+**Windows PowerShell**
+
+```powershell
+python -m venv .venv
+
+.venv\Scripts\Activate.ps1
+```
+
+If PowerShell blocks activation, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and try again. In Command Prompt use `.venv\Scripts\activate`.
+
+**macOS / Linux**
+
+```bash
+python -m venv .venv
+
+source .venv/bin/activate
+```
+
+### 3. Install the Application
+
+```bash
+python -m pip install -e .
+```
+
+For development and testing:
+
+```bash
+python -m pip install -e ".[dev]"
+```
+
+### 4. Start the Application
+
+```bash
+sampath-sales
+```
+
+If the command is not found, run it as a module:
+
+```bash
+python -m sampath_sales
+```
+
+Sample data is included in `data/`. Log in with one of the demo accounts:
+
+| Username | Password |
+|---|---|
+| `admin` | `admin123` |
+| `manager` | `password` |
+| `staff` | `123456` |
+
+These accounts exist for demonstration only. Replace `data/users.csv` before using the application for anything real (see [Security](#-security)).
+
+### 5. Generate Fresh Data (Optional)
+
+The shipped sample ends on 15 December 2024, so the weekly analysis will show zero for the current week. Generate data ending today:
+
+```bash
+python scripts/generate_sample_data.py --rows 200
+```
+
+---
+
+## 🔩 Configuration
+
+### Command-Line Options
+
+| Option | Description |
+|---|---|
+| `--data-dir PATH` | Folder containing the four CSV files (default: `$SAMPATH_DATA_DIR`, otherwise `./data`) |
+| `--no-plots` | Print results only; do not open chart windows |
+| `--version` | Show the version and exit |
+| `-h`, `--help` | Show help |
+
+### Environment Variables
+
+| Variable | Default | Description |
+|---|---|---|
+| `SAMPATH_DATA_DIR` | `data` | Folder holding the CSV files, used when `--data-dir` is not given |
+| `MPLBACKEND` | Matplotlib default | Set to `Agg` to run on a machine with no display |
+
+### Data Generator Options
+
+```bash
+python scripts/generate_sample_data.py [options]
+```
+
+| Option | Default | Description |
+|---|---|---|
+| `--rows N` | `200` | Number of sales rows to create |
+| `--output-dir PATH` | `data` | Where to write the CSV files |
+| `--seed N` | random | Seed for repeatable data |
+| `--end-date YYYY-MM-DD` | today | Latest sale date |
+| `--days N` | `30` | Spread sales across this many days |
+
+Example: create a one-million-row dataset in a separate folder and analyse it:
+
+```bash
+python scripts/generate_sample_data.py --rows 1000000 --output-dir large_data
+sampath-sales --data-dir large_data --no-plots
+```
+
+Each analysis takes a few seconds and peaks at roughly 30 MB of memory, because rows are streamed rather than loaded into a list. The `large_data/` folder is ignored by Git.
+
+---
+
+## 📖 Using the Application
+
+After logging in, the main menu appears:
+
+```text
+===== Main Menu =====
+1. Add a New Branch
+2. Add a New Sale
+3. Monthly Sales Analysis of a Specific Branch
+4. Price Analysis of a Specific Product
+5. Weekly Sales Analysis of Supermarket Network
+6. Analysis of Total Sales Amounts of Purchases
+7. Sales Analysis of All Branches
+8. Log out
+```
+
+Close a chart window to return to the menu.
+
+### Menu Reference
+
+| Option | Prompts | Output | Chart |
+|---|---|---|---|
+| 1 Add a New Branch | Branch ID, name, location | Confirmation | None |
+| 2 Add a New Sale | Branch ID, product ID, amount | Confirmation (date set to today) | None |
+| 3 Branch analysis | Branch ID, optional `YYYY-MM` | Total and average sales | Histogram |
+| 4 Product analysis | Product ID | Average, maximum, minimum, median | Box plot |
+| 5 Weekly analysis | None | Week range, total, average per day, average per sale | None |
+| 6 Total sales | None | Number of sales and total value | None |
+| 7 All branches | Optional `YYYY-MM` | Total per branch | Bar chart |
+| 8 Log out | None | Ends the session | None |
+
+### Example: Branch Analysis
+
+```text
+Enter your choice (1-8): 3
+Enter Branch ID: B001
+Enter month as YYYY-MM (leave blank for all dates): 2024-12
+
+===== Monthly Sales Analysis - Branch B001 (2024-12) =====
+Total Sales: 243,496.54 LKR
+Average Sales: 12,815.61 LKR
+```
+
+### Example: Product Analysis
+
+```text
+===== Price Analysis - Product P001 =====
+Average Price: 13,728.75 LKR
+Maximum Price: 24,848.56 LKR
+Minimum Price: 188.29 LKR
+Median Price: 14,467.83 LKR
+```
+
+### Example: Weekly Analysis
+
+```text
+===== Weekly Sales Analysis - Supermarket Network =====
+Week: 2026-12-14 to 2026-12-20
+Total Sales for the Week: 102,318.48 LKR
+Average Daily Sales: 14,616.93 LKR
+Average Sale Value: 10,231.85 LKR
+```
+
+The week runs Monday to Sunday and includes both end dates. "Average Daily Sales" is the week's total divided by 7; "Average Sale Value" is the mean of a single sale.
+
+### Example: All Branches
+
+```text
+===== Sales Analysis of All Branches =====
+Branch ID: B001, Total Sales: 653,767.36 LKR
+Branch ID: B002, Total Sales: 484,302.45 LKR
+Branch ID: B003, Total Sales: 597,381.26 LKR
+Branch ID: B004, Total Sales: 641,261.90 LKR
+```
+
+The figures above come from the shipped sample data (weekly figures from freshly generated data) and will differ with your own data.
+
+### Example: Rejected Input
+
+```text
+===== Add New Sale =====
+Enter Branch ID: B001
+Enter Product ID: P999
+Enter Amount Sold (LKR): 100
+Unknown Product ID 'P999'. Nothing was saved.
+```
+
+---
+
+## 💾 Data Management
+
+All data lives in four CSV files in the data folder. Missing files are created automatically with the correct header row.
+
+| File | Columns |
+|---|---|
+| `users.csv` | `Username, Password` (a PBKDF2-SHA256 hash, never plain text) |
+| `branches.csv` | `Branch ID, Branch Name, Location` |
+| `products.csv` | `Product ID, Product Name` |
+| `sales.csv` | `Branch ID, Product ID, Amount Sold, Date` |
+
+`Amount Sold` is the value of the sale in LKR. Dates are `YYYY-MM-DD` (the older `MM/DD/YYYY` form is also read).
+
+### Validation Rules
+
+**Adding a branch**
+
+- Branch ID, name and location are all required.
+- Branch IDs must be unique.
+
+**Adding a sale**
+
+- The branch must already exist.
+- The product must exist in `products.csv`.
+- The amount must be a finite number greater than zero (`abc`, `nan`, `inf`, `0` and negatives are rejected).
+- The date is set automatically to today.
+
+**Reading data**
+
+- Blank lines and header rows are ignored.
+- Rows with the wrong number of columns, non-numeric or negative amounts, or unreadable dates are skipped, and a warning is logged.
+- A missing or empty file yields no rows instead of an error.
+
+### How Writes Work
+
+New records are appended to the end of the file. The application never deletes and rewrites a data file, so an interruption cannot erase existing records.
+
+### Adding Products and Users
+
+There is no menu option for these yet. Add a product by appending a row to `products.csv`. To create a user, generate a hash with the helper in `auth.py`:
+
+```bash
+python -c "from sampath_sales.auth import hash_password; print(hash_password('your-password'))"
+```
+
+Then add a row `username,<hash>` to `users.csv`.
+
+**Important:** back up your CSV files before bulk edits. The format is simple text, so any spreadsheet program can open them, but saving from some programs can change quoting or dates.
+
+---
+
+## 🔒 Security
+
+### Password Security
+
+- Passwords are hashed with PBKDF2-HMAC-SHA256, 200,000 iterations and a random 16-byte salt per user.
+- Plain-text passwords are never stored.
+- Hashes are compared in constant time.
+- Malformed stored hashes never match.
+- Password entry is hidden in the terminal.
+- Login allows three attempts, then exits.
+
+### Input Handling
+
+- Every user-supplied value is validated before it is written.
+- Data files are parsed with the `csv` module, never evaluated.
+- Malformed rows are skipped rather than trusted.
+
+### Known Limitations
+
+- The demo accounts use deliberately weak passwords and are published in this README. **Replace them before any real use.**
+- Access control is all-or-nothing: every logged-in user can use every menu option.
+- CSV files are not encrypted, and there is no audit log of who changed what.
+- CSV storage is designed for a single user at a time; simultaneous writers could interleave rows.
+
+---
+
+## 🧪 Testing
+
+Install the development dependencies, then run the whole suite:
+
+```bash
+python -m pip install -e ".[dev]"
+python -m pytest -v
+```
+
+Run one file:
+
+```bash
+python -m pytest tests/test_commands.py -v
+```
+
+On a machine with no display:
+
+```bash
+MPLBACKEND=Agg python -m pytest        # macOS / Linux
+$env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
+```
+
+### Test Files
+
+| File | Tests | Covers |
+|---|---|---|
+| `tests/test_commands.py` | 30 | Adding data, every analysis, validation, malformed rows, charts |
+| `tests/test_cli.py` | 16 | Login, password hashing, menu, full start-to-finish runs |
+| `tests/test_data_loader.py` | 18 | Factory, singleton, CSV loading, chunking, analysis functions, 100,000-row streaming |
+
+### Test Coverage Areas
+
+- Login success, failure, lock-out and the header-row regression.
+- Password hashing, salting and malformed hashes.
+- Adding branches and sales, including every invalid-input case.
+- Branch, product, weekly, total and all-branches analyses, with boundary dates.
+- Month filtering and unknown branch or product handling.
+- Skipped malformed rows and legacy date formats.
+- Persistence across sessions.
+- Chart functions (drawn on the non-interactive `Agg` backend, and checked to run only when enabled).
+- Factory extensibility and singleton behaviour.
+- Streaming over 100,000 rows.
+
+Tests run against temporary folders with scripted input and a fixed date, so they never touch your real data, need no display, and give the same result every day.
+
+A GitHub Actions workflow runs the suite on Python 3.10, 3.11, 3.12 and 3.13 for every push and pull request. See [docs/TESTING.md](docs/TESTING.md) for the test plan and bug-regression tests.
+
+---
+
+## 📚 Further Documentation
+
+| Document | Contents |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, data structures, large-file strategy, how to extend |
+| [docs/SOLID_PRINCIPLES.md](docs/SOLID_PRINCIPLES.md) | Each SOLID principle explained with code from this project, plus honest shortcomings |
+| [docs/DESIGN_PATTERNS.md](docs/DESIGN_PATTERNS.md) | Factory, Singleton and Command in detail, and other patterns that would fit |
+| [docs/TESTING.md](docs/TESTING.md) | Test plan, test-to-case mapping, bug regression table |
+| [docs/CLEANUP_NOTES.md](docs/CLEANUP_NOTES.md) | History: what each original file became and which bugs were fixed |
+| [examples/clean_code/](examples/clean_code/README.md) | Runnable before/after clean-code examples |
+
+---
+
+## 🚧 Development Roadmap
+
+| Milestone | Status |
+|---|---|
+| Branch, product, weekly, total and all-branches analyses | Completed |
+| Add branch and add sale with validation | Completed |
+| Salted password hashing and login | Completed |
+| Streaming and chunked CSV loading | Completed |
+| Factory, Singleton and Command patterns | Completed |
+| Automated test suite (64 tests) | Completed |
+| Sample and large-dataset generator | Completed |
+| GitHub Actions CI | Completed |
+| Add-product and add-user menu options | Idea |
+| Export analysis results to CSV or PDF | Idea |
+| Date-range filters beyond a single month | Idea |
+| Role-based access (for example read-only staff) | Idea |
+| Database backend (SQLite or PostgreSQL) behind the existing loader interface | Idea |
+
+"Idea" items are possible next steps and have not been started.
+
+---
+
+## 🤝 Contributing
+
+Contributions, suggestions and improvements are welcome.
+
+1. Fork the repository.
+2. Create a feature branch.
+3. Implement your changes.
+4. Add or update tests.
+5. Run the test suite.
+6. Submit a pull request with a clear description.
+
+Please keep changes focused and include tests for new functionality.
+
+---
+
+## 📄 License
+
+This project is released under the MIT License. See the [LICENSE](./LICENSE) file for details.
+
+---
+
+## 👨‍💻 Author
+
+**Mahera Keshan**
+
+- GitHub: [@MaheraKeshan](https://github.com/MaheraKeshan)
+- Repository: [sampath-food-city-sales-analysis](https://github.com/MaheraKeshan/git init)
+
+If you find this project useful, consider giving the repository a ⭐.

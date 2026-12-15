@@ -1,0 +1,153 @@
+"""Login, menu and end-to-end tests (TC numbers refer to the original test plan)."""
+
+from __future__ import annotations
+
+from sampath_sales import cli
+from sampath_sales.auth import authenticate, hash_password, verify_password
+from sampath_sales.commands import AppContext
+from sampath_sales.config import DataPaths
+
+from conftest import write_csv
+
+
+def make_login_context(paths, usernames):
+    outputs = []
+    names = iter(usernames)
+    ctx = AppContext(
+        paths=paths,
+        show_plots=False,
+        input_fn=lambda prompt: next(names),
+        output_fn=outputs.append,
+    )
+    return ctx, outputs
+
+
+# ------------------------------------------------------------------- A. login
+
+
+def test_tc2_valid_login(paths):
+    ctx, out = make_login_context(paths, ["admin"])
+    assert cli.login(ctx, password_fn=lambda prompt: "admin123") is True
+    assert "Login successful!" in out
+
+
+def test_tc1_invalid_login_prompts_retry_then_succeeds(paths):
+    ctx, out = make_login_context(paths, ["admin", "admin"])
+    passwords = iter(["wrong", "admin123"])
+    assert cli.login(ctx, password_fn=lambda prompt: next(passwords)) is True
+    assert out.count("Invalid credentials. Please try again.") == 1
+
+
+def test_login_locks_out_after_three_failures(paths):
+    ctx, out = make_login_context(paths, ["admin"] * 3)
+    assert cli.login(ctx, password_fn=lambda prompt: "nope") is False
+    assert "Too many failed attempts." in out
+
+
+def test_header_row_is_not_a_valid_login(paths):
+    """Regression: the old code accepted the CSV header ('Username'/'Password')."""
+    assert authenticate(paths.users, "Username", "Password") is False
+
+
+def test_unknown_user_is_rejected(paths):
+    assert authenticate(paths.users, "ghost", "admin123") is False
+
+
+def test_password_hashing_round_trip():
+    stored = hash_password("s3cret", iterations=1000)
+    assert "s3cret" not in stored
+    assert verify_password("s3cret", stored)
+    assert not verify_password("S3cret", stored)
+
+
+def test_hashes_are_salted():
+    assert hash_password("same", iterations=1000) != hash_password("same", iterations=1000)
+
+
+def test_malformed_stored_hash_never_matches():
+    for bad in ["", "plaintext", "a$b$c", "pbkdf2_sha256$x$y$z", "md5$1$AA==$AA=="]:
+        assert verify_password("anything", bad) is False
+
+
+# --------------------------------------------------------------------- menu
+
+
+def test_tc11_menu_lists_all_options(make_session):
+    session = make_session(["8"])
+    cli.run_menu(session.context)
+
+    for number in range(1, 9):
+        assert any(line.startswith(f"{number}. ") for line in session.output)
+
+
+def test_logout_option_ends_menu_cleanly(make_session):
+    """Regression: choosing 8 used to crash because the code tested for '9'."""
+    session = make_session(["8"])
+    cli.run_menu(session.context)
+    assert "Logged out." in session.output
+
+
+def test_invalid_menu_choice_is_reported_and_menu_continues(make_session):
+    session = make_session(["99", "", "x", "8"])
+    cli.run_menu(session.context)
+    assert session.text.count("Invalid choice") == 3
+
+
+def test_tc9_and_tc10_menu_drives_add_commands(make_session, paths):
+    session = make_session(
+        ["1", "B002", "Second", "Kandy", "2", "B002", "P001", "500", "8"]
+    )
+    cli.run_menu(session.context)
+
+    assert any("Branch Second added successfully." in line for line in session.output)
+    assert any("Sale added successfully." in line for line in session.output)
+
+
+def test_menu_runs_parameterised_analysis(make_session, add_sales):
+    add_sales([["B001", "P001", "100", "2024-12-01"], ["B001", "P001", "300", "2024-12-02"]])
+    session = make_session(["3", "B001", "2024-12", "4", "P001", "6", "8"])
+    cli.run_menu(session.context)
+
+    assert "Total Sales: 400.00 LKR" in session.output
+    assert "Median Price: 200.00 LKR" in session.output
+    assert "Total Sales Amount: 400.00 LKR" in session.output
+
+
+# --------------------------------------------------------------- entry point
+
+
+def test_main_creates_missing_files_and_explains_when_no_users(tmp_path, capsys):
+    exit_code = cli.main(["--data-dir", str(tmp_path / "fresh"), "--no-plots"])
+
+    assert exit_code == 1
+    assert "generate_sample_data.py" in capsys.readouterr().out
+    for name in ("users", "branches", "products", "sales"):
+        assert (tmp_path / "fresh" / f"{name}.csv").exists()
+
+
+def test_main_end_to_end(tmp_path, monkeypatch, capsys):
+    paths = DataPaths(tmp_path)
+    cli.initialise_data_files(paths)
+    write_csv(paths.users, ["Username", "Password"], [["admin", hash_password("pw", iterations=1000)]])
+    inputs = iter(["admin", "6", "8"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+    monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "pw")
+
+    assert cli.main(["--data-dir", str(tmp_path), "--no-plots"]) == 0
+    output = capsys.readouterr().out
+    assert "Login successful!" in output
+    assert "Total Sales Amount: 0.00 LKR" in output
+    assert "Logged out." in output
+
+
+def test_main_exits_cleanly_on_end_of_input(tmp_path, monkeypatch, capsys):
+    paths = DataPaths(tmp_path)
+    cli.initialise_data_files(paths)
+    write_csv(paths.users, ["Username", "Password"], [["admin", hash_password("pw", iterations=1000)]])
+
+    def raise_eof(prompt=""):
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", raise_eof)
+    assert cli.main(["--data-dir", str(tmp_path), "--no-plots"]) == 0
+    assert "Goodbye." in capsys.readouterr().out

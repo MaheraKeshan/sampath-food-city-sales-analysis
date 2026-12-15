@@ -1,0 +1,4 @@
+Username,Password
+admin,pbkdf2_sha256$200000$aIeqKWPBoMxLboJhKDa+bA==$h2Q7Z2ojwxKXzxlhcgJ4ZMCoOpgx7dqv7b5qlOUVJGs=
+manager,pbkdf2_sha256$200000$VmRbIJZs0Bs1uP9pxd2EMw==$l3y68jXvGGkpuC88sFkGbDRoxEySDzID7F2qKpE95d8=
+staff,pbkdf2_sha256$200000$8ZG8nuE2boZrpdCRon128A==$D4ejwkfnxbNo8JlfsC+soeHGLPR76TqBySC3C3diwY4=

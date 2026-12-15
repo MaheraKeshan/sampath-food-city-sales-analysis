@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+myenv/
+env/
+
+# IDEs / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# draw.io backup files
+.$*.bkp
+
+# Large generated data (GitHub rejects files over 100 MB; regenerate with scripts/generate_sample_data.py)
+large_data/
+sales_data.csv
+
+# Local driver binaries
+chromedriver*
