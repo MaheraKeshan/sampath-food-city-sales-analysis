@@ -12,12 +12,23 @@ from sampath_sales.data_loader import DataLoaderFactory
 
 _ALGORITHM = "pbkdf2_sha256"
 _DEFAULT_ITERATIONS = 200_000
+_MAX_ITERATIONS = 1_000_000
+
+
+def _valid_iterations(iterations: int) -> bool:
+    return (
+        isinstance(iterations, int)
+        and not isinstance(iterations, bool)
+        and 1 <= iterations <= _MAX_ITERATIONS
+    )
 
 
 def hash_password(
     password: str, salt: bytes | None = None, iterations: int = _DEFAULT_ITERATIONS
 ) -> str:
-    """Return ``pbkdf2_sha256$<iterations>$<salt>$<hash>`` for storing in users.csv."""
+    """Return a salted PBKDF2 hash within the supported iteration policy."""
+    if not _valid_iterations(iterations):
+        raise ValueError(f"iterations must be between 1 and {_MAX_ITERATIONS}")
     salt = salt if salt is not None else os.urandom(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
     return "$".join(
@@ -33,13 +44,16 @@ def hash_password(
 def verify_password(password: str, stored: str) -> bool:
     """Check a password against a stored hash. Malformed hashes never match."""
     try:
-        algorithm, iterations, salt_b64, hash_b64 = stored.split("$")
+        algorithm, iterations_text, salt_b64, hash_b64 = stored.split("$")
         if algorithm != _ALGORITHM:
+            return False
+        iterations = int(iterations_text)
+        if not _valid_iterations(iterations):
             return False
         salt = base64.b64decode(salt_b64)
         expected = base64.b64decode(hash_b64)
         actual = hashlib.pbkdf2_hmac(
-            "sha256", password.encode("utf-8"), salt, int(iterations)
+            "sha256", password.encode("utf-8"), salt, iterations
         )
     except (ValueError, TypeError):
         return False
