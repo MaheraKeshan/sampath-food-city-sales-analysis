@@ -6,8 +6,8 @@ import sqlite3
 
 import pytest
 
-from sampath_sales.config import DataPaths, PRODUCT_HEADERS, SALE_HEADERS
-from sampath_sales.stores import SQLiteStore
+from sampath_sales.config import DataPaths, PRODUCT_HEADERS, SALE_HEADERS, USER_HEADERS
+from sampath_sales.stores import CSVStore, SQLiteStore
 
 
 def test_sqlite_store_imports_csv_data_and_normalizes_legacy_user_roles(paths, tmp_path):
@@ -103,3 +103,24 @@ def test_sqlite_backup_contains_a_readable_database(paths, tmp_path):
 def test_sqlite_database_must_not_overwrite_a_csv_source(paths):
     with pytest.raises(ValueError, match="cannot be the same as a source CSV"):
         SQLiteStore(paths.users, seed_paths=paths)
+
+
+def test_csv_store_creates_unique_user_case_insensitively(paths):
+    store = CSVStore()
+    store.create_user(paths.users, ["new.user", "hash", "staff"], USER_HEADERS)
+    assert any(row[0] == "new.user" for row in store.iter_rows(paths.users))
+    with pytest.raises(ValueError, match="already registered"):
+        store.create_user(paths.users, ["NEW.USER", "hash2", "admin"], USER_HEADERS)
+
+
+def test_sqlite_store_creates_unique_user_case_insensitively(paths, tmp_path):
+    store = SQLiteStore(tmp_path / "users.sqlite3", seed_paths=paths)
+    try:
+        store.create_user(paths.users, ["new.user", "hash", "staff"], USER_HEADERS)
+        assert any(row[0] == "new.user" for row in store.iter_rows(paths.users))
+        with pytest.raises(ValueError, match="already registered"):
+            store.create_user(
+                paths.users, ["NEW.USER", "hash2", "admin"], USER_HEADERS
+            )
+    finally:
+        store.close()

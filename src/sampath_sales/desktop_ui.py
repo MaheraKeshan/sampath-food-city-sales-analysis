@@ -152,7 +152,6 @@ class LoginDialog(QDialog):
         self.login_button.setObjectName("primary")
         self.login_button.clicked.connect(self.try_login)
         layout.addWidget(self.login_button)
-
     def try_login(self):
         role = self.service.authenticate(self.username.text(), self.password.text())
         if role:
@@ -453,6 +452,100 @@ class CatalogPage(QWidget):
         self.refresh()
 
 
+class UserAccountsPage(QWidget):
+    """Role-aware account provisioning for managers and administrators."""
+
+    def __init__(self, service: DesktopService, actor_role: str):
+        super().__init__()
+        self.service = service
+        self.actor_role = actor_role
+        subtitle = (
+            "Admins can create staff, manager, and admin accounts."
+            if actor_role == "admin"
+            else "Managers can create staff accounts only. Admins manage higher roles."
+        )
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 24, 28, 26)
+        for widget in page_heading("User accounts", subtitle):
+            layout.addWidget(widget)
+        self.table = QTableView()
+        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        layout.addWidget(self.table, 1)
+        actions = QHBoxLayout()
+        create_button = QPushButton("＋  Create account")
+        create_button.setObjectName("primary")
+        create_button.clicked.connect(self.create_account)
+        actions.addWidget(create_button)
+        actions.addStretch(1)
+        refresh_button = QPushButton("Refresh")
+        refresh_button.setObjectName("secondary")
+        refresh_button.clicked.connect(self.refresh)
+        actions.addWidget(refresh_button)
+        layout.addLayout(actions)
+        self.refresh()
+
+    def refresh(self):
+        rows = []
+        for account in self.service.rows(self.service.paths.users):
+            if account:
+                role = account[2].strip().lower() if len(account) > 2 else "staff"
+                if role not in {"admin", "manager", "staff"}:
+                    role = "staff"
+                rows.append([account[0], role])
+        self.table.setModel(build_model(["Username", "Role"], rows))
+
+    def create_account(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Create user account")
+        form = QFormLayout(dialog)
+        username = QLineEdit()
+        password = QLineEdit()
+        password.setEchoMode(QLineEdit.EchoMode.Password)
+        confirm = QLineEdit()
+        confirm.setEchoMode(QLineEdit.EchoMode.Password)
+        role = QComboBox()
+        role.addItems(
+            ["staff"] if self.actor_role == "manager" else ["staff", "manager", "admin"]
+        )
+        form.addRow("Username", username)
+        form.addRow("Password (12+ characters)", password)
+        form.addRow("Confirm password", confirm)
+        form.addRow("Role", role)
+        error_label = QLabel("")
+        error_label.setStyleSheet("color: #b53b45; font-weight: 600;")
+        error_label.setWordWrap(True)
+        form.addRow(error_label)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+        create_button = buttons.addButton(
+            "Create account", QDialogButtonBox.ButtonRole.AcceptRole
+        )
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+
+        def submit():
+            if password.text() != confirm.text():
+                error_label.setText("The passwords do not match.")
+                return
+            try:
+                self.service.create_user(
+                    self.actor_role, username.text(), password.text(), role.currentText()
+                )
+            except (ValueError, PermissionError, OSError, sqlite3.Error) as error:
+                error_label.setText(str(error))
+                return
+            dialog.accept()
+
+        create_button.clicked.connect(submit)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.refresh()
+        QMessageBox.information(self, "Account created", "The new account is ready to use.")
+
+
 class ReportPage(QWidget):
     REPORTS = {
         "Network total": "network_total",
@@ -668,12 +761,13 @@ class MainWindow(QMainWindow):
             "Sales": SalesPage(service, role),
             "Reports": ReportPage(service),
             "Catalogs": CatalogPage(service, role),
-            "Maintenance": MaintenancePage(service, role),
         }
+        if role in {"admin", "manager"}:
+            self.pages["Users"] = UserAccountsPage(service, role)
+        if role == "admin":
+            self.pages["Maintenance"] = MaintenancePage(service, role)
         self.nav_buttons: list[QPushButton] = []
         for index, (name, page) in enumerate(self.pages.items()):
-            if name == "Maintenance" and role != "admin":
-                continue
             button = QPushButton(name)
             button.setObjectName("navButton")
             button.setProperty("active", index == 0)

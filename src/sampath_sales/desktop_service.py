@@ -7,6 +7,7 @@ rather than routing through the terminal-oriented command classes.
 from __future__ import annotations
 
 import math
+import re
 from collections import deque
 from datetime import date
 from pathlib import Path
@@ -14,16 +15,21 @@ from typing import Iterable, Iterator
 
 from sampath_sales import analysis
 from sampath_sales.analysis import Sale
-from sampath_sales.auth import authenticate_user_rows
+from sampath_sales.auth import VALID_ROLES, authenticate_user_rows, hash_password
 from sampath_sales.config import (
     BRANCH_HEADERS,
     PRODUCT_HEADERS,
     SALE_HEADERS,
+    USER_HEADERS,
     DataPaths,
 )
 from sampath_sales.maintenance import audit_data, create_backup
 from sampath_sales.reporting import export_csv_report
 from sampath_sales.stores import RowStore
+
+_USERNAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{2,31}\Z")
+MIN_PASSWORD_LENGTH = 12
+MAX_PASSWORD_LENGTH = 128
 
 
 class DesktopService:
@@ -37,8 +43,49 @@ class DesktopService:
     def authenticate(self, username: str, password: str) -> str | None:
         """Return the authenticated role or ``None`` for invalid credentials."""
         return authenticate_user_rows(
-            self.store.iter_rows(self.paths.users), username.strip(), password
+            self.store.iter_rows(self.paths.users), username.strip().lower(), password
         )
+
+    def create_user(
+        self, actor_role: str, username: str, password: str, new_role: str
+    ) -> str:
+        """Create an account according to the existing user's provisioning rights."""
+        role = new_role.strip().lower()
+        if role not in VALID_ROLES:
+            raise ValueError("Choose admin, manager, or staff for the new account.")
+        allowed_roles = {
+            "admin": VALID_ROLES,
+            "manager": {"staff"},
+        }.get(actor_role)
+        if allowed_roles is None or role not in allowed_roles:
+            raise PermissionError(
+                f"A {actor_role} account cannot create a {role} account."
+            )
+        return self._create_user(username, password, role)
+
+    def _create_user(self, username: str, password: str, role: str) -> str:
+        normalized_username = username.strip().lower()
+        if not _USERNAME_PATTERN.fullmatch(normalized_username):
+            raise ValueError(
+                "Username must be 3–32 characters: start with a letter or number, "
+                "then use only letters, numbers, dots, underscores, or hyphens."
+            )
+        if (
+            not password.strip()
+            or len(password) < MIN_PASSWORD_LENGTH
+            or len(password) > MAX_PASSWORD_LENGTH
+        ):
+            raise ValueError(
+                f"Password must be {MIN_PASSWORD_LENGTH}–{MAX_PASSWORD_LENGTH} characters "
+                "and cannot be blank."
+            )
+        password_hash = hash_password(password)
+        self.store.create_user(
+            self.paths.users,
+            [normalized_username, password_hash, role],
+            USER_HEADERS,
+        )
+        return normalized_username
 
     def rows(self, file_path: str | Path) -> list[list[str]]:
         """Return a snapshot of rows from one of the configured data files."""

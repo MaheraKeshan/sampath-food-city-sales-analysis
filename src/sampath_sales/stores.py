@@ -5,6 +5,7 @@ from __future__ import annotations
 import shutil
 import sqlite3
 import tempfile
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Iterator, Protocol, Sequence
@@ -43,6 +44,10 @@ class RowStore(Protocol):
         self, file_path: str | Path, rows: Iterable[Sequence], headers: Sequence[str]
     ) -> None: ...
 
+    def create_user(
+        self, file_path: str | Path, row: Sequence[str], headers: Sequence[str]
+    ) -> None: ...
+
     def update_row(
         self,
         file_path: str | Path,
@@ -58,6 +63,7 @@ class CSVStore:
     """Thin row-store adapter over the existing CSV loader and storage helpers."""
 
     backend = "csv"
+    _user_creation_lock = threading.RLock()
 
     def __init__(self, loader_factory: DataLoaderFactory | None = None):
         self.loader_factory = loader_factory or DataLoaderFactory()
@@ -69,6 +75,20 @@ class CSVStore:
         self, file_path: str | Path, rows: Iterable[Sequence], headers: Sequence[str]
     ) -> None:
         append_rows(file_path, rows, headers)
+
+    def create_user(
+        self, file_path: str | Path, row: Sequence[str], headers: Sequence[str]
+    ) -> None:
+        if list(headers) != USER_HEADERS or len(row) != len(USER_HEADERS):
+            raise ValueError("Unexpected columns for users table")
+        username = str(row[0]).casefold()
+        with self._user_creation_lock:
+            if any(
+                existing and existing[0].casefold() == username
+                for existing in self.iter_rows(file_path)
+            ):
+                raise ValueError("That username is already registered.")
+            append_rows(file_path, [row], USER_HEADERS)
 
     def update_row(
         self,
@@ -198,6 +218,29 @@ class SQLiteStore:
                 self._insert_statement(table, expected_headers),
                 (tuple(str(value) for value in row) for row in rows),
             )
+
+    def create_user(
+        self, file_path: str | Path, row: Sequence[str], headers: Sequence[str]
+    ) -> None:
+        table, expected_headers = self._table_for(file_path)
+        if table != "users" or list(headers) != USER_HEADERS or len(row) != len(USER_HEADERS):
+            raise ValueError("Unexpected columns for users table")
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            existing = self.connection.execute(
+                'SELECT 1 FROM "users" WHERE lower("Username") = lower(?) LIMIT 1',
+                (str(row[0]),),
+            ).fetchone()
+            if existing:
+                raise ValueError("That username is already registered.")
+            self.connection.execute(
+                self._insert_statement("users", USER_HEADERS),
+                tuple(str(value) for value in row),
+            )
+            self.connection.commit()
+        except Exception:
+            self.connection.rollback()
+            raise
 
     def update_row(
         self,

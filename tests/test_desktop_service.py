@@ -21,6 +21,39 @@ def test_desktop_service_authenticates_and_returns_role(service):
     assert service.authenticate("admin", "wrong") is None
 
 
+def test_admin_can_create_staff_manager_and_admin_accounts(service):
+    for role in ("staff", "manager", "admin"):
+        username = service.create_user(
+            "admin", f"new.{role}", "Correct-Horse-56", role
+        )
+        assert service.authenticate(username, "Correct-Horse-56") == role
+
+
+def test_manager_can_create_staff_but_not_manager_or_admin(service):
+    username = service.create_user(
+        "manager", "managed.staff", "Correct-Horse-56", "staff"
+    )
+    assert service.authenticate(username, "Correct-Horse-56") == "staff"
+    for role in ("manager", "admin"):
+        with pytest.raises(PermissionError):
+            service.create_user(
+                "manager", f"denied.{role}", "Correct-Horse-56", role
+            )
+
+
+def test_staff_cannot_create_any_accounts(service):
+    for role in ("staff", "manager", "admin"):
+        with pytest.raises(PermissionError):
+            service.create_user("staff", f"staff.{role}", "Correct-Horse-56", role)
+
+
+def test_account_creation_validates_username_and_password(service):
+    with pytest.raises(ValueError, match="Username"):
+        service.create_user("admin", "bad name", "Correct-Horse-56", "staff")
+    with pytest.raises(ValueError, match="Password"):
+        service.create_user("manager", "validname", "short", "staff")
+
+
 def test_desktop_service_adds_sale_after_validation(service, paths):
     service.add_sale("manager", "B001", "P001", "123.50")
     assert list(CSVStore().iter_rows(paths.sales)) == [
