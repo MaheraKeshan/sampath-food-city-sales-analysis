@@ -36,28 +36,43 @@ LOGOUT_KEY = "8"
 MenuBuilder = Callable[[AppContext], Command]
 
 
+def _date_bounds(ctx: AppContext) -> tuple[str, str]:
+    start = ctx.ask("Enter start date YYYY-MM-DD (blank for no lower bound): ")
+    end = ctx.ask("Enter end date YYYY-MM-DD (blank for no upper bound): ")
+    return start, end
+
+
 def _monthly_branch(ctx: AppContext) -> Command:
     branch_id = ctx.ask("Enter Branch ID: ")
-    month = ctx.ask("Enter month as YYYY-MM (leave blank for all dates): ")
-    return MonthlySalesAnalysisCommand(ctx, branch_id, month)
+    start, end = _date_bounds(ctx)
+    return MonthlySalesAnalysisCommand(ctx, branch_id, start_date=start, end_date=end)
 
 
 def _price(ctx: AppContext) -> Command:
-    return PriceAnalysisCommand(ctx, ctx.ask("Enter Product ID: "))
+    product_id = ctx.ask("Enter Product ID: ")
+    start, end = _date_bounds(ctx)
+    return PriceAnalysisCommand(ctx, product_id, start, end)
+
+
+def _total_sales(ctx: AppContext) -> Command:
+    start, end = _date_bounds(ctx)
+    return TotalSalesAmountAnalysisCommand(ctx, start, end)
 
 
 def _all_branches(ctx: AppContext) -> Command:
-    month = ctx.ask("Enter month as YYYY-MM (leave blank for all dates): ")
-    return AllBranchesMonthlySalesAnalysisCommand(ctx, month)
+    start, end = _date_bounds(ctx)
+    return AllBranchesMonthlySalesAnalysisCommand(
+        ctx, start_date=start, end_date=end
+    )
 
 
 MENU: Dict[str, Tuple[str, MenuBuilder]] = {
     "1": ("Add a New Branch", AddBranchCommand),
     "2": ("Add a New Sale", AddSaleCommand),
-    "3": ("Monthly Sales Analysis of a Specific Branch", _monthly_branch),
-    "4": ("Price Analysis of a Specific Product", _price),
+    "3": ("Sales Analysis of a Specific Branch", _monthly_branch),
+    "4": ("Product Sales Analysis", _price),
     "5": ("Weekly Sales Analysis of Supermarket Network", WeeklySalesAnalysisCommand),
-    "6": ("Analysis of Total Sales Amounts of Purchases", TotalSalesAmountAnalysisCommand),
+    "6": ("Total Sales Analysis", _total_sales),
     "7": ("Sales Analysis of All Branches", _all_branches),
 }
 

@@ -51,6 +51,16 @@ def format_lkr(value: float) -> str:
     return f"{value:,.2f} LKR"
 
 
+def _period_label(month=None, start_date=None, end_date=None) -> str:
+    if month:
+        return month
+    if start_date or end_date:
+        start = start_date.isoformat() if start_date else "beginning"
+        end = end_date.isoformat() if end_date else "present"
+        return f"{start} to {end}"
+    return "all dates"
+
+
 class Command(ABC):
     """Interface for every menu action."""
 
@@ -123,21 +133,34 @@ class AddSaleCommand(Command):
 class MonthlySalesAnalysisCommand(Command):
     """Sales of one branch, optionally limited to a ``YYYY-MM`` month."""
 
-    def __init__(self, context: AppContext, branch_id: str, month: Optional[str] = None):
+    def __init__(
+        self,
+        context: AppContext,
+        branch_id: str,
+        month: Optional[str] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+    ):
         super().__init__(context)
         self.branch_id = branch_id
         self.month = month or None
+        self.start_date = start_date or None
+        self.end_date = end_date or None
 
     def execute(self) -> None:
         ctx = self.context
         try:
-            summary = analysis.branch_sales_summary(ctx.sales(), self.branch_id, self.month)
+            summary = analysis.branch_sales_summary(
+                ctx.sales(), self.branch_id, self.month, self.start_date, self.end_date
+            )
         except ValueError as error:
             ctx.say(str(error))
             return
 
-        period = f" ({summary.month})" if summary.month else ""
-        ctx.say(f"\n===== Monthly Sales Analysis - Branch {self.branch_id}{period} =====")
+        has_filter = bool(summary.month or summary.start_date or summary.end_date)
+        period_text = _period_label(summary.month, summary.start_date, summary.end_date)
+        period = f" ({period_text})" if has_filter else ""
+        ctx.say(f"\n===== Sales Analysis - Branch {self.branch_id}{period} =====")
         if not summary.amounts:
             ctx.say(f"No sales data found for Branch ID {self.branch_id}{period}.")
             return
@@ -149,16 +172,31 @@ class MonthlySalesAnalysisCommand(Command):
 
 
 class PriceAnalysisCommand(Command):
-    def __init__(self, context: AppContext, product_id: str):
+    def __init__(
+        self,
+        context: AppContext,
+        product_id: str,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+    ):
         super().__init__(context)
         self.product_id = product_id
+        self.start_date = start_date or None
+        self.end_date = end_date or None
 
     def execute(self) -> None:
         ctx = self.context
-        ctx.say(f"\n===== Price Analysis - Product {self.product_id} =====")
-        summary = analysis.price_summary(ctx.sales(), self.product_id)
+        try:
+            start, end = analysis.validate_date_range(self.start_date, self.end_date)
+            summary = analysis.price_summary(ctx.sales(), self.product_id, start, end)
+        except ValueError as error:
+            ctx.say(str(error))
+            return
+        has_filter = bool(start or end)
+        period = f" ({_period_label(None, start, end)})" if has_filter else ""
+        ctx.say(f"\n===== Price Analysis - Product {self.product_id}{period} =====")
         if not summary.amounts:
-            ctx.say(f"No sales data found for Product ID {self.product_id}.")
+            ctx.say(f"No sales data found for Product ID {self.product_id}{period}.")
             return
 
         ctx.say(f"Average Price: {format_lkr(summary.average)}")
@@ -181,29 +219,56 @@ class WeeklySalesAnalysisCommand(Command):
 
 
 class TotalSalesAmountAnalysisCommand(Command):
+    def __init__(
+        self,
+        context: AppContext,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+    ):
+        super().__init__(context)
+        self.start_date = start_date or None
+        self.end_date = end_date or None
+
     def execute(self) -> None:
         ctx = self.context
-        ctx.say("\n===== Total Sales Amount Analysis =====")
-        summary = analysis.total_summary(ctx.sales())
+        try:
+            summary = analysis.total_summary(ctx.sales(), self.start_date, self.end_date)
+        except ValueError as error:
+            ctx.say(str(error))
+            return
+        period = _period_label(None, summary.start_date, summary.end_date)
+        ctx.say(f"\n===== Total Sales Analysis ({period}) =====")
         ctx.say(f"Number of Sales: {summary.transactions}")
         ctx.say(f"Total Sales Amount: {format_lkr(summary.total)}")
 
 
 class AllBranchesMonthlySalesAnalysisCommand(Command):
-    def __init__(self, context: AppContext, month: Optional[str] = None):
+    def __init__(
+        self,
+        context: AppContext,
+        month: Optional[str] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+    ):
         super().__init__(context)
         self.month = month or None
+        self.start_date = start_date or None
+        self.end_date = end_date or None
 
     def execute(self) -> None:
         ctx = self.context
         try:
             branch_ids = [row[0] for row in ctx.rows(ctx.paths.branches)]
-            totals = analysis.branch_totals(ctx.sales(), branch_ids, self.month)
+            totals = analysis.branch_totals(
+                ctx.sales(), branch_ids, self.month, self.start_date, self.end_date
+            )
+            start, end = analysis.validate_date_range(self.start_date, self.end_date)
         except ValueError as error:
             ctx.say(str(error))
             return
 
-        period = f" ({self.month})" if self.month else ""
+        has_filter = bool(self.month or start or end)
+        period = f" ({_period_label(self.month, start, end)})" if has_filter else ""
         ctx.say(f"\n===== Sales Analysis of All Branches{period} =====")
         if not totals:
             ctx.say("No branches or sales found.")
@@ -211,4 +276,4 @@ class AllBranchesMonthlySalesAnalysisCommand(Command):
         for branch_id, total in totals.items():
             ctx.say(f"Branch ID: {branch_id}, Total Sales: {format_lkr(total)}")
         if ctx.show_plots:
-            plots.plot_branch_totals(totals, self.month)
+            plots.plot_branch_totals(totals, self.month, start, end)

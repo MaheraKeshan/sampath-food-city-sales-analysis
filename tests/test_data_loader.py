@@ -121,6 +121,50 @@ def test_median_of_even_count_is_mean_of_middle_pair():
     assert summary.median == 2.5
 
 
+def test_date_range_filters_are_inclusive_across_analyses():
+    sales = [
+        sale(amount=10, day=date(2024, 11, 30)),
+        sale(amount=20, day=date(2024, 12, 1)),
+        sale(amount=30, day=date(2024, 12, 2)),
+        sale(amount=40, day=date(2024, 12, 3)),
+    ]
+
+    branch = analysis.branch_sales_summary(
+        sales, "B1", start_date="2024-12-01", end_date="2024-12-02"
+    )
+    product = analysis.price_summary(sales, "P1", "2024-12-01", "2024-12-02")
+    total = analysis.total_summary(sales, "2024-12-01", "2024-12-02")
+    branches = analysis.branch_totals(
+        sales, ["B1", "B2"], start_date="2024-12-01", end_date="2024-12-02"
+    )
+
+    assert branch.amounts == [20, 30]
+    assert (branch.start_date, branch.end_date) == (
+        date(2024, 12, 1),
+        date(2024, 12, 2),
+    )
+    assert product.amounts == [20, 30]
+    assert total == analysis.TotalSummary(
+        2, 50.0, date(2024, 12, 1), date(2024, 12, 2)
+    )
+    assert branches == {"B1": 50.0, "B2": 0.0}
+
+
+def test_date_range_allows_one_sided_bounds_and_rejects_reversed_range():
+    sales = [sale(day=date(2024, 12, day)) for day in (1, 2, 3)]
+    assert analysis.total_summary(sales, end_date="2024-12-02").total == 20.0
+    assert analysis.total_summary(sales, start_date="2024-12-02").total == 20.0
+    with pytest.raises(ValueError, match="Start date"):
+        analysis.total_summary(sales, "2024-12-03", "2024-12-01")
+    with pytest.raises(ValueError, match="Invalid date range"):
+        analysis.total_summary(sales, "2024-13-01", "2024-12-31")
+
+
+def test_month_and_date_range_cannot_be_combined():
+    with pytest.raises(ValueError, match="either a month or a date range"):
+        analysis.branch_totals([], month="2024-12", start_date="2024-12-01")
+
+
 @pytest.mark.parametrize(
     "amount", ["0", "-1", "nan", "inf", "-inf", "1e999", "not-a-number"]
 )
