@@ -4,6 +4,7 @@ from datetime import date
 
 import pytest
 
+from sampath_sales.auth import verify_password
 from sampath_sales.desktop_service import DesktopService
 from sampath_sales.stores import CSVStore, SQLiteStore
 
@@ -19,6 +20,40 @@ def service(paths):
 def test_desktop_service_authenticates_and_returns_role(service):
     assert service.authenticate("admin", "admin123") == "admin"
     assert service.authenticate("admin", "wrong") is None
+
+
+def test_public_registration_creates_hashed_staff_account_only(service, paths):
+    username = service.register_user("New.User", "Correct-Horse-56")
+    row = next(row for row in service.rows(paths.users) if row[0] == username)
+    assert username == "new.user"
+    assert row[2] == "staff"
+    assert row[1] != "Correct-Horse-56"
+    assert verify_password("Correct-Horse-56", row[1])
+    assert service.authenticate(username.upper(), "Correct-Horse-56") == "staff"
+
+
+def test_registration_rejects_duplicate_names_case_insensitively(service):
+    service.register_user("new.user", "Correct-Horse-56")
+    with pytest.raises(ValueError, match="already registered"):
+        service.register_user("NEW.USER", "Another-Password-99")
+
+
+def test_registration_validates_username_and_password(service):
+    with pytest.raises(ValueError, match="Username"):
+        service.register_user("bad name", "Correct-Horse-56")
+    with pytest.raises(ValueError, match="Password"):
+        service.register_user("validname", "short")
+
+
+def test_existing_admin_only_can_assign_privileged_roles(service):
+    username = service.create_user_as_admin(
+        "admin", "another.admin", "Correct-Horse-56", "admin"
+    )
+    assert service.authenticate(username, "Correct-Horse-56") == "admin"
+    with pytest.raises(PermissionError):
+        service.create_user_as_admin(
+            "manager", "try.admin", "Correct-Horse-56", "admin"
+        )
 
 
 def test_desktop_service_adds_sale_after_validation(service, paths):
