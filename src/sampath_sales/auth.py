@@ -62,6 +62,19 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
+def authenticate_user_rows(
+    rows, username: str, password: str
+) -> str | None:
+    """Authenticate against streamed user records and return a least-privilege role."""
+    for row in rows:
+        if len(row) >= 2 and row[0] == username:
+            if not verify_password(password, row[1]):
+                return None
+            role = row[2].strip().lower() if len(row) >= 3 else DEFAULT_ROLE
+            return role if role in VALID_ROLES else DEFAULT_ROLE
+    return None
+
+
 def authenticate_user(
     users_file: str | Path, username: str, password: str
 ) -> str | None:
@@ -71,13 +84,7 @@ def authenticate_user(
     read-only ``staff`` role instead of implicitly granting elevated access.
     """
     loader = DataLoaderFactory().create_loader(users_file)
-    for row in loader.iter_rows():
-        if len(row) >= 2 and row[0] == username:
-            if not verify_password(password, row[1]):
-                return None
-            role = row[2].strip().lower() if len(row) >= 3 else DEFAULT_ROLE
-            return role if role in VALID_ROLES else DEFAULT_ROLE
-    return None
+    return authenticate_user_rows(loader.iter_rows(), username, password)
 
 
 def authenticate(users_file: str | Path, username: str, password: str) -> bool:

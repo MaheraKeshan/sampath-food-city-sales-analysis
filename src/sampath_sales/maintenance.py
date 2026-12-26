@@ -8,7 +8,7 @@ import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Sequence, Set
+from typing import Callable, Iterable, List, Sequence, Set
 
 from sampath_sales.analysis import parse_sale
 from sampath_sales.auth import DEFAULT_ROLE, VALID_ROLES
@@ -39,8 +39,17 @@ class AuditReport:
     details_truncated: bool
 
 
-def audit_data(paths: DataPaths, max_details: int = MAX_AUDIT_DETAILS) -> AuditReport:
-    """Check CSV structure, duplicate IDs, sales values, and catalog references."""
+def audit_data(
+    paths: DataPaths,
+    max_details: int = MAX_AUDIT_DETAILS,
+    row_reader: Callable[[Path], Iterable[Sequence[str]]] | None = None,
+    check_headers: bool = True,
+) -> AuditReport:
+    """Check row shapes, duplicate IDs, sales values, and catalog references.
+
+    Pass a store-backed ``row_reader`` for SQLite data. CSV headers are checked
+    only when auditing the CSV backend.
+    """
     if max_details < 0:
         raise ValueError("max_details must not be negative")
 
@@ -54,8 +63,13 @@ def audit_data(paths: DataPaths, max_details: int = MAX_AUDIT_DETAILS) -> AuditR
         if len(issues) < max_details:
             issues.append(AuditIssue(file_path.name, row_number, message))
 
+    def read_rows(file_path: Path) -> Iterable[Sequence[str]]:
+        if row_reader is not None:
+            return row_reader(file_path)
+        return DataLoaderFactory().create_loader(file_path).iter_rows()
+
     def check_header(file_path: Path, accepted_headers: Sequence[Sequence[str]]) -> None:
-        if not file_path.is_file():
+        if not check_headers or not file_path.is_file():
             return
         try:
             with file_path.open(mode="r", newline="", encoding="utf-8") as source:
@@ -83,8 +97,7 @@ def audit_data(paths: DataPaths, max_details: int = MAX_AUDIT_DETAILS) -> AuditR
             add_issue(file_path, 1, "file is missing")
             return identifiers
 
-        loader = DataLoaderFactory().create_loader(file_path)
-        for row_number, row in enumerate(loader.iter_rows(), start=2):
+        for row_number, row in enumerate(read_rows(file_path), start=2):
             rows_scanned += 1
             if len(row) != expected_columns:
                 add_issue(
@@ -112,8 +125,7 @@ def audit_data(paths: DataPaths, max_details: int = MAX_AUDIT_DETAILS) -> AuditR
         add_issue(paths.users, 1, "file is missing")
     else:
         seen_usernames: Set[str] = set()
-        loader = DataLoaderFactory().create_loader(paths.users)
-        for row_number, row in enumerate(loader.iter_rows(), start=2):
+        for row_number, row in enumerate(read_rows(paths.users), start=2):
             rows_scanned += 1
             if len(row) not in (2, 3):
                 add_issue(paths.users, row_number, f"expected 2 or 3 columns, found {len(row)}")
@@ -136,8 +148,7 @@ def audit_data(paths: DataPaths, max_details: int = MAX_AUDIT_DETAILS) -> AuditR
     if not paths.sales.is_file():
         add_issue(paths.sales, 1, "file is missing")
     else:
-        loader = DataLoaderFactory().create_loader(paths.sales)
-        for row_number, row in enumerate(loader.iter_rows(), start=2):
+        for row_number, row in enumerate(read_rows(paths.sales), start=2):
             rows_scanned += 1
             if len(row) != 4:
                 add_issue(paths.sales, row_number, f"expected 4 columns, found {len(row)}")

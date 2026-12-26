@@ -5,18 +5,18 @@
 1. **Interface** (`cli.py`): login, menu, argument parsing. Contains no business logic.
 2. **Commands** (`commands.py`): one class per menu action. Each reads input through the injected `AppContext`, calls the analysis layer, prints results and optionally draws a chart.
 3. **Analysis** (`analysis.py`): pure functions that take an iterable of `Sale` objects and return summaries for branches, products, weekly and total sales, product revenue rankings, day/month trends, and branch totals. No printing, plotting or file access, so they are straightforward to unit-test.
-4. **Data access and maintenance** (`data_loader.py`, `storage.py`, `maintenance.py`): streamed CSV reads, append writes, atomic product catalog updates, structural/reference audits, and timestamped backups.
+4. **Data access and maintenance** (`stores.py`, `data_loader.py`, `storage.py`, `maintenance.py`): a `RowStore` abstraction with CSV (default) and optional SQLite backends, streamed reads, row writes, structural/reference audits, and backend-appropriate timestamped backups.
 
 ## Design patterns
 
 ### Factory and Singleton: `DataLoaderFactory`
-`create_loader(path)` looks the file extension up in a registry and returns the matching `DataLoader`. The factory is a singleton, so the registry is shared across the program. Supporting JSON or a database later means writing one new loader and calling `DataLoaderFactory.register(...)`; no existing code changes.
+`create_loader(path)` looks the file extension up in a registry and returns the matching `DataLoader`. The factory is a singleton, so the registry is shared across the program. It supplies streamed CSV reads to the default store; storage backends are selected through the separate `RowStore` interface.
 
 ### Command: `Command` and its subclasses
 Each menu entry builds a `Command` and calls `execute()`. The menu is a dictionary (`cli.MENU`), so adding a feature does not require editing the menu loop (open/closed).
 
 ### Dependency injection: `AppContext`
-Commands receive their file paths, `input` function, `print` function, clock and plotting switch from one `AppContext`. In production these are the real thing; in tests they are scripted lists and a fixed date. This is the main reason the application can be tested end to end without patching built-ins.
+Commands receive their file paths, selected `RowStore`, `input` function, `print` function, clock and plotting switch from one `AppContext`. CSV remains the default; the CLI can opt into SQLite. In SQLite mode, CSV sources are imported once when the database is first initialized, and SQLite online backup creates consistent database copies. In tests, input/output are scripted and the date is fixed, allowing end-to-end tests without patching built-ins.
 
 ## Data structures and large files
 
@@ -40,5 +40,6 @@ Run `pytest` from the project root. The charts are tested by replacing the plot 
 ## Extending the system
 
 - **New analysis**: add a pure function to `analysis.py`, a `Command` subclass to `commands.py`, and one entry in `cli.MENU`.
-- **New file format**: subclass `DataLoader`, implement `iter_rows()`, register it with the factory.
-- **New product management screen**: add an `AddProductCommand` modelled on `AddBranchCommand`.
+- **New storage backend**: implement the `RowStore` protocol in `stores.py`, then expose it as an explicit CLI choice.
+- **New read-only file format**: subclass `DataLoader`, implement `iter_rows()`, register it with the factory.
+- **New product management screen**: add a `Command` modelled on `AddBranchCommand`.
