@@ -46,18 +46,21 @@ class DesktopService:
             self.store.iter_rows(self.paths.users), username.strip().lower(), password
         )
 
-    def register_user(self, username: str, password: str) -> str:
-        """Self-register a least-privilege staff account; callers cannot choose a role."""
-        return self._create_user(username, password, role="staff")
-
-    def create_user_as_admin(
+    def create_user(
         self, actor_role: str, username: str, password: str, new_role: str
     ) -> str:
-        """Create any valid account role, but only when called by an existing admin."""
-        self._require_admin(actor_role)
+        """Create an account according to the existing user's provisioning rights."""
         role = new_role.strip().lower()
         if role not in VALID_ROLES:
             raise ValueError("Choose admin, manager, or staff for the new account.")
+        allowed_roles = {
+            "admin": VALID_ROLES,
+            "manager": {"staff"},
+        }.get(actor_role)
+        if allowed_roles is None or role not in allowed_roles:
+            raise PermissionError(
+                f"A {actor_role} account cannot create a {role} account."
+            )
         return self._create_user(username, password, role)
 
     def _create_user(self, username: str, password: str, role: str) -> str:

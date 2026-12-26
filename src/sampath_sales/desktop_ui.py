@@ -152,19 +152,6 @@ class LoginDialog(QDialog):
         self.login_button.setObjectName("primary")
         self.login_button.clicked.connect(self.try_login)
         layout.addWidget(self.login_button)
-        self.register_button = QPushButton("Create staff account")
-        self.register_button.setObjectName("secondary")
-        self.register_button.clicked.connect(self.open_registration)
-        layout.addWidget(self.register_button)
-
-    def open_registration(self):
-        dialog = RegistrationDialog(self.service, self)
-        if dialog.exec() == QDialog.DialogCode.Accepted:
-            self.username.setText(dialog.created_username)
-            self.password.setFocus()
-            self.error.setStyleSheet("color: #168a78; font-weight: 600;")
-            self.error.setText("Staff account created. Sign in with your new password.")
-
     def try_login(self):
         role = self.service.authenticate(self.username.text(), self.password.text())
         if role:
@@ -184,69 +171,6 @@ class LoginDialog(QDialog):
             self.username.setEnabled(False)
             self.password.setEnabled(False)
             self.reject()
-
-
-class RegistrationDialog(QDialog):
-    """Public self-registration dialog that always grants the staff role."""
-
-    def __init__(self, service: DesktopService, parent=None):
-        super().__init__(parent)
-        self.service = service
-        self.created_username = ""
-        self.setWindowTitle("Create a staff account")
-        self.setFixedWidth(440)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 26, 28, 24)
-        title = QLabel("Create your account")
-        title.setObjectName("pageTitle")
-        note = QLabel(
-            "Self-registered accounts receive staff access. "
-            "Contact an administrator for other roles."
-        )
-        note.setObjectName("muted")
-        note.setWordWrap(True)
-        layout.addWidget(title)
-        layout.addWidget(note)
-        form = QFormLayout()
-        self.username = QLineEdit()
-        self.username.setPlaceholderText(
-            "3–32 letters, numbers, dot, underscore, or hyphen"
-        )
-        self.password = QLineEdit()
-        self.password.setEchoMode(QLineEdit.EchoMode.Password)
-        self.password.setPlaceholderText("At least 12 characters")
-        self.confirm_password = QLineEdit()
-        self.confirm_password.setEchoMode(QLineEdit.EchoMode.Password)
-        self.confirm_password.setPlaceholderText("Enter the password again")
-        form.addRow("Username", self.username)
-        form.addRow("Password", self.password)
-        form.addRow("Confirm password", self.confirm_password)
-        layout.addLayout(form)
-        self.error = QLabel("")
-        self.error.setStyleSheet("color: #b53b45; font-weight: 600;")
-        self.error.setWordWrap(True)
-        layout.addWidget(self.error)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
-        create_button = buttons.addButton(
-            "Create account", QDialogButtonBox.ButtonRole.AcceptRole
-        )
-        create_button.clicked.connect(self.create_account)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-
-    def create_account(self):
-        password = self.password.text()
-        if password != self.confirm_password.text():
-            self.error.setText("The passwords do not match.")
-            return
-        try:
-            self.created_username = self.service.register_user(
-                self.username.text(), password
-            )
-        except (ValueError, OSError, sqlite3.Error) as error:
-            self.error.setText(str(error))
-            return
-        self.accept()
 
 
 class MetricCard(QFrame):
@@ -529,18 +453,20 @@ class CatalogPage(QWidget):
 
 
 class UserAccountsPage(QWidget):
-    """Admin-only account management, including creation of privileged users."""
+    """Role-aware account provisioning for managers and administrators."""
 
-    def __init__(self, service: DesktopService, admin_role: str):
+    def __init__(self, service: DesktopService, actor_role: str):
         super().__init__()
         self.service = service
-        self.admin_role = admin_role
+        self.actor_role = actor_role
+        subtitle = (
+            "Admins can create staff, manager, and admin accounts."
+            if actor_role == "admin"
+            else "Managers can create staff accounts only. Admins manage higher roles."
+        )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 24, 28, 26)
-        for widget in page_heading(
-            "User accounts",
-            "Administrators can create staff, manager, and administrator accounts.",
-        ):
+        for widget in page_heading("User accounts", subtitle):
             layout.addWidget(widget)
         self.table = QTableView()
         self.table.setAlternatingRowColors(True)
@@ -582,7 +508,9 @@ class UserAccountsPage(QWidget):
         confirm = QLineEdit()
         confirm.setEchoMode(QLineEdit.EchoMode.Password)
         role = QComboBox()
-        role.addItems(["staff", "manager", "admin"])
+        role.addItems(
+            ["staff"] if self.actor_role == "manager" else ["staff", "manager", "admin"]
+        )
         form.addRow("Username", username)
         form.addRow("Password (12+ characters)", password)
         form.addRow("Confirm password", confirm)
@@ -603,8 +531,8 @@ class UserAccountsPage(QWidget):
                 error_label.setText("The passwords do not match.")
                 return
             try:
-                self.service.create_user_as_admin(
-                    self.admin_role, username.text(), password.text(), role.currentText()
+                self.service.create_user(
+                    self.actor_role, username.text(), password.text(), role.currentText()
                 )
             except (ValueError, PermissionError, OSError, sqlite3.Error) as error:
                 error_label.setText(str(error))
@@ -834,8 +762,9 @@ class MainWindow(QMainWindow):
             "Reports": ReportPage(service),
             "Catalogs": CatalogPage(service, role),
         }
-        if role == "admin":
+        if role in {"admin", "manager"}:
             self.pages["Users"] = UserAccountsPage(service, role)
+        if role == "admin":
             self.pages["Maintenance"] = MaintenancePage(service, role)
         self.nav_buttons: list[QPushButton] = []
         for index, (name, page) in enumerate(self.pages.items()):

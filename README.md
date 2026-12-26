@@ -81,8 +81,8 @@ I built it as a personal project to practise object-oriented design and testing 
 ### 🔐 Authentication
 
 - Username and password login with three attempts.
-- Public desktop registration creates staff accounts only; the registration screen has no role selector.
-- Existing administrators can create staff, manager, or administrator accounts from the admin-only Users screen.
+- Only signed-in admins and managers can create accounts: admins can create staff, manager, or admin accounts; managers can create staff accounts only.
+- There is no public/self-registration portal; staff and other users cannot create accounts.
 - PBKDF2-HMAC-SHA256 salted password hashes; no plain-text passwords.
 - Hidden password entry.
 - Constant-time hash comparison.
@@ -591,9 +591,9 @@ New branch, product, and sales records are appended to the end of their files. P
 
 ### Adding Users
 
-In the desktop app, anyone can choose **Create staff account** on the login screen. Public registration always assigns the least-privilege `staff` role and does not let the registrant select a role. Usernames must be unique and match the documented format; passwords must be at least 12 characters and are PBKDF2-hashed before storage. An already-authenticated admin can create accounts with any supported role from the **Users** screen. Managers and staff cannot access that screen, and the service layer enforces the admin check independently of the UI. Legacy two-column rows and invalid role names are treated as read-only `staff` accounts.
+There is no public registration portal. A user must already be signed in to manage accounts: admins can create `staff`, `manager`, and `admin` accounts, while managers can create `staff` accounts only. Staff users cannot access account provisioning. The UI limits the available roles and the service layer checks the acting user's role independently, so hiding or altering the UI is not sufficient to grant account-creation permissions. Usernames must be unique and match the documented format; passwords must be at least 12 characters and are PBKDF2-hashed before storage. Legacy two-column rows and invalid role names are treated as read-only `staff` accounts.
 
-For a CLI-only deployment, there is no public registration portal; an authorized data administrator must provision accounts through the trusted local data setup process. When SQLite is selected, changing the CSV after its one-time import does not change database accounts.
+When SQLite is selected, changing the CSV after its one-time import does not change database accounts.
 
 **Important:** back up your CSV files before bulk edits. The format is simple text, so any spreadsheet program can open them, but saving from some programs can change quoting or dates.
 
@@ -612,11 +612,10 @@ For a CLI-only deployment, there is no public registration portal; an authorized
 
 ### Role-Based Access
 
-- `admin` can add branches, products, and sales, run analyses, and export reports.
-- `manager` can add sales, run analyses, and export reports, but cannot change branch or product catalogs.
-- `staff` can run analyses and export reports, but cannot change source data.
-- Public desktop registration always assigns `staff`; no role can be submitted in that flow.
-- Only an authenticated `admin` can create manager or admin accounts in the Users screen.
+- `admin` can add branches, products, and sales, run analyses, export reports, and create users of any supported role.
+- `manager` can add sales, run analyses, export reports, and create `staff` accounts; managers cannot create managers or admins.
+- `staff` can run analyses and export reports, but cannot change source data or create user accounts.
+- There is no public registration portal; account creation is limited to authenticated admins and managers with the role limits above.
 - Legacy two-column user rows and unrecognized role values default to `staff` permissions.
 - The CLI hides unavailable actions and rejects attempts to select them directly.
 
