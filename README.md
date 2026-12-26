@@ -70,9 +70,9 @@ I built it as a personal project to practise object-oriented design and testing 
 
 ### 📝 Data Entry
 
-- Add new branches (blank fields and duplicate IDs rejected).
-- Add new sales (branch and product must exist; amount must be a finite positive number; dated automatically).
-- Append-only writes, so existing records are never rewritten or lost.
+- Add new branches, products, and sales (blank fields and duplicate IDs rejected).
+- Add sales only for known branches and products; amounts must be finite and positive, and dates are set automatically.
+- New records are appended; product renames update the catalog atomically without changing historical sales rows.
 
 ### 🔐 Authentication
 
@@ -94,7 +94,7 @@ I built it as a personal project to practise object-oriented design and testing 
 
 - Layered, modular package under `src/`.
 - Dependency injection for easy testing.
-- 89 automated tests with pytest.
+- 99 automated tests with pytest.
 - GitHub Actions workflow running the tests on Python 3.10 to 3.13.
 
 ---
@@ -189,7 +189,7 @@ classDiagram
 | `src/sampath_sales/analysis.py` | Pure analysis functions and result objects (no I/O) |
 | `src/sampath_sales/plots.py` | Matplotlib charts, imported lazily |
 | `src/sampath_sales/data_loader.py` | `DataLoader`, `CSVDataLoader` and the singleton `DataLoaderFactory` |
-| `src/sampath_sales/storage.py` | Safe CSV creation and appending |
+| `src/sampath_sales/storage.py` | Safe CSV creation, appending, and atomic row updates |
 | `src/sampath_sales/reporting.py` | CSV report creation without overwrites, with spreadsheet-safe text |
 | `src/sampath_sales/auth.py` | Password hashing, verification and authentication |
 | `src/sampath_sales/config.py` | File locations and CSV headers |
@@ -296,7 +296,7 @@ Sample data is included in `data/`. Log in with one of the demo accounts:
 | Username | Password | Role |
 |---|---|---|
 | `admin` | `admin123` | `admin` — all options |
-| `manager` | `password` | `manager` — sales entry, analysis, and CSV export |
+| `manager` | `password` | `manager` — sales entry, analysis, and CSV export; cannot manage catalogs |
 | `staff` | `123456` | `staff` — analysis and CSV export only |
 
 These accounts exist for demonstration only. Replace `data/users.csv` before using the application for anything real (see [Security](#-security)).
@@ -356,10 +356,10 @@ Each analysis takes a few seconds and peaks at roughly 30 MB of memory, because 
 
 ## 📖 Using the Application
 
-After logging in, the main menu appears:
+After logging in, users see only the menu actions allowed for their role. The full admin menu is:
 
 ```text
-===== Main Menu =====
+===== Main Menu (admin) =====
 1. Add a New Branch
 2. Add a New Sale
 3. Sales Analysis of a Specific Branch
@@ -368,7 +368,9 @@ After logging in, the main menu appears:
 6. Total Sales Analysis
 7. Sales Analysis of All Branches
 8. Export a Sales Report to CSV
-9. Log out
+9. Add a New Product
+10. Update a Product
+11. Log out
 ```
 
 Close a chart window to return to the menu.
@@ -385,14 +387,16 @@ Close a chart window to return to the menu.
 | 6 Total sales | Start date, end date | Number of sales and total value | None |
 | 7 All branches | Start date, end date | Total per branch | Bar chart |
 | 8 Export report | Report type, optional ID, start date, end date, new CSV path | Writes a summary without overwriting existing files | None |
-| 9 Log out | None | Ends the session | None |
+| 9 Add a New Product | Product ID, product name | Confirmation | None |
+| 10 Update a Product | Product ID, new product name | Confirmation | None |
+| 11 Log out | None | Ends the session | None |
 
 ### Example: Branch Analysis
 
 Date filters are inclusive. Leave either bound blank for an open-ended range, or leave both blank for all dates.
 
 ```text
-Enter your choice (1-9): 3
+Enter your choice (1-11): 3
 Enter Branch ID: B001
 Enter start date YYYY-MM-DD (blank for no lower bound): 2024-12-01
 Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
@@ -415,7 +419,7 @@ Median Price: 14,467.83 LKR
 ### Example: Export a Network Total CSV
 
 ```text
-Enter your choice (1-9): 8
+Enter your choice (1-11): 8
 ===== Export Sales Report =====
 1. One branch summary
 2. One product summary
@@ -501,11 +505,11 @@ All data lives in four CSV files in the data folder. Missing files are created a
 
 ### How Writes Work
 
-New records are appended to the end of the file. The application never deletes and rewrites a data file, so an interruption cannot erase existing records.
+New branch, product, and sales records are appended to the end of their files. Product renames use an atomic replacement of `products.csv`; if an update fails, the previous catalog remains intact. Sales rows are never changed when a product is renamed.
 
-### Adding Products and Users
+### Adding Users
 
-There is no menu option for these yet. Add a product by appending a row to `products.csv`. To create a user, generate a hash with the helper in `auth.py`:
+Products can be added and renamed from the application menu by an admin. Renaming keeps the product ID stable and replaces the catalog row atomically. To create a user, generate a hash with the helper in `auth.py`:
 
 ```bash
 python -c "from sampath_sales.auth import hash_password; print(hash_password('your-password'))"
@@ -530,8 +534,8 @@ Then add a row `username,<hash>,<role>` to `users.csv`, using one of `admin`, `m
 
 ### Role-Based Access
 
-- `admin` can add branches and sales, run analyses, and export reports.
-- `manager` can add sales, run analyses, and export reports, but cannot add branches.
+- `admin` can add branches, products, and sales, run analyses, and export reports.
+- `manager` can add sales, run analyses, and export reports, but cannot change branch or product catalogs.
 - `staff` can run analyses and export reports, but cannot change source data.
 - Legacy two-column user rows and unrecognized role values default to `staff` permissions.
 - The CLI hides unavailable actions and rejects attempts to select them directly.
@@ -577,9 +581,9 @@ $env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
 
 | File | Tests | Covers |
 |---|---|---|
-| `tests/test_commands.py` | 35 | Adding data, analyses, validation, CSV exports, malformed rows, charts |
+| `tests/test_commands.py` | 44 | Branch/product/sale entry, analyses, validation, CSV exports, malformed rows, charts |
 | `tests/test_cli.py` | 23 | Login, roles, password hashing, menu, full start-to-finish runs |
-| `tests/test_data_loader.py` | 28 | Factory, singleton, CSV loading, chunking, analyses, date and amount validation |
+| `tests/test_data_loader.py` | 29 | Factory, singleton, CSV loading, chunking, analysis, catalog updates, date and amount validation |
 | `tests/test_reporting.py` | 3 | CSV serialization, spreadsheet-safe text, and overwrite protection |
 
 ### Test Coverage Areas
@@ -620,10 +624,11 @@ The test files and coverage areas above document the current test plan and regre
 | Salted password hashing and login | Completed |
 | Streaming and chunked CSV loading | Completed |
 | Factory, Singleton and Command patterns | Completed |
-| Automated test suite (89 tests) | Completed |
+| Automated test suite (99 tests) | Completed |
 | Sample and large-dataset generator | Completed |
 | GitHub Actions CI | Completed |
-| Add-product and add-user menu options | Idea |
+| Add and update product catalog through the menu | Completed |
+| Add-user menu option | Idea |
 | Export filtered summaries to CSV | Completed |
 | Inclusive date-range filters for sales analyses | Completed |
 | Role-based access for admin, manager, and read-only staff | Completed |

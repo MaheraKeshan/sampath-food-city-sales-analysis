@@ -16,12 +16,13 @@ from typing import Callable, Iterator, List, Optional
 from sampath_sales import analysis, plots
 from sampath_sales.config import (
     BRANCH_HEADERS,
+    PRODUCT_HEADERS,
     SALE_HEADERS,
     DataPaths,
 )
 from sampath_sales.data_loader import DataLoaderFactory
 from sampath_sales.reporting import export_csv_report
-from sampath_sales.storage import append_rows
+from sampath_sales.storage import append_rows, update_csv_row
 
 
 @dataclass
@@ -94,6 +95,62 @@ class AddBranchCommand(Command):
 
         append_rows(ctx.paths.branches, [[branch_id, branch_name, location]], BRANCH_HEADERS)
         ctx.say(f"Branch {branch_name} added successfully.")
+
+
+class AddProductCommand(Command):
+    def execute(self) -> None:
+        ctx = self.context
+        ctx.say("\n===== Add New Product =====")
+        product_id = ctx.ask("Enter Product ID: ")
+        product_name = ctx.ask("Enter Product Name: ")
+
+        if not (product_id and product_name):
+            ctx.say("Product ID and name are required. Nothing was saved.")
+            return
+        if any(row[0] == product_id for row in ctx.rows(ctx.paths.products)):
+            ctx.say(f"Product ID {product_id} already exists. Nothing was saved.")
+            return
+
+        append_rows(
+            ctx.paths.products,
+            [[product_id, product_name]],
+            PRODUCT_HEADERS,
+        )
+        ctx.say(f"Product {product_name} added successfully.")
+
+
+class UpdateProductCommand(Command):
+    def execute(self) -> None:
+        ctx = self.context
+        ctx.say("\n===== Update Product =====")
+        product_id = ctx.ask("Enter Product ID to update: ")
+        product_name = ctx.ask("Enter new Product Name: ")
+        if not (product_id and product_name):
+            ctx.say("Product ID and new name are required. Nothing was changed.")
+            return
+
+        matches = [
+            row for row in ctx.rows(ctx.paths.products)
+            if row and row[0] == product_id
+        ]
+        if not matches:
+            ctx.say(f"Unknown Product ID '{product_id}'. Nothing was changed.")
+            return
+        if len(matches) > 1:
+            ctx.say(f"Product ID '{product_id}' is not unique. Nothing was changed.")
+            return
+
+        try:
+            update_csv_row(
+                ctx.paths.products,
+                product_id,
+                [product_id, product_name],
+                PRODUCT_HEADERS,
+            )
+        except (OSError, ValueError) as error:
+            ctx.say(f"Product update failed: {error}")
+            return
+        ctx.say(f"Product {product_id} updated to {product_name}.")
 
 
 class AddSaleCommand(Command):

@@ -5,7 +5,7 @@
 1. **Interface** (`cli.py`): login, menu, argument parsing. Contains no business logic.
 2. **Commands** (`commands.py`): one class per menu action. Each reads input through the injected `AppContext`, calls the analysis layer, prints results and optionally draws a chart.
 3. **Analysis** (`analysis.py`): pure functions that take an iterable of `Sale` objects and return small result objects (`BranchSalesSummary`, `PriceSummary`, `WeeklySummary`, `TotalSummary`, a dict of branch totals). No printing, plotting or file access, so they are trivial to unit-test.
-4. **Data access** (`data_loader.py`, `storage.py`): reading through the `DataLoader` hierarchy, writing through `append_rows`.
+4. **Data access** (`data_loader.py`, `storage.py`): reading through the `DataLoader` hierarchy; creating/appending records with `append_rows`; and atomically replacing a unique product row for catalog renames.
 
 ## Design patterns
 
