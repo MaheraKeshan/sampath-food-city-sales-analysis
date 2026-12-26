@@ -15,6 +15,7 @@ from sampath_sales.commands import (
     AllBranchesMonthlySalesAnalysisCommand,
     AppContext,
     Command,
+    ExportReportCommand,
     MonthlySalesAnalysisCommand,
     PriceAnalysisCommand,
     TotalSalesAmountAnalysisCommand,
@@ -30,7 +31,7 @@ from sampath_sales.config import (
 from sampath_sales.storage import ensure_csv
 
 MAX_LOGIN_ATTEMPTS = 3
-LOGOUT_KEY = "8"
+LOGOUT_KEY = "9"
 
 # Each entry: (menu label, builder that asks for any extra input and returns a Command)
 MenuBuilder = Callable[[AppContext], Command]
@@ -74,6 +75,7 @@ MENU: Dict[str, Tuple[str, MenuBuilder]] = {
     "5": ("Weekly Sales Analysis of Supermarket Network", WeeklySalesAnalysisCommand),
     "6": ("Total Sales Analysis", _total_sales),
     "7": ("Sales Analysis of All Branches", _all_branches),
+    "8": ("Export a Sales Report to CSV", ExportReportCommand),
 }
 
 

@@ -66,6 +66,7 @@ I built it as a personal project to practise object-oriented design and testing 
 - **Total sales:** number and combined value of sales over an optional date range.
 - **All branches:** per-branch totals over an inclusive date range, including branches with no sales, with a bar chart.
 - Leave either date bound blank for an open-ended range; leave both blank to include all dates.
+- Export branch, product, network-total, or all-branch summaries to a new CSV file.
 
 ### 📝 Data Entry
 
@@ -92,7 +93,7 @@ I built it as a personal project to practise object-oriented design and testing 
 
 - Layered, modular package under `src/`.
 - Dependency injection for easy testing.
-- 64 automated tests with pytest.
+- 86 automated tests with pytest.
 - GitHub Actions workflow running the tests on Python 3.10 to 3.13.
 
 ---
@@ -127,6 +128,7 @@ flowchart LR
     CMD --> PLT["plots.py<br/>matplotlib charts"]
     CMD --> LOAD["data_loader.py<br/>Factory + Singleton"]
     CMD --> STO["storage.py<br/>append CSV rows"]
+    CMD --> RPT["reporting.py<br/>CSV exports"]
     AUTH --> LOAD
     LOAD --> CSV[("CSV files<br/>data/")]
     STO --> CSV
@@ -187,6 +189,7 @@ classDiagram
 | `src/sampath_sales/plots.py` | Matplotlib charts, imported lazily |
 | `src/sampath_sales/data_loader.py` | `DataLoader`, `CSVDataLoader` and the singleton `DataLoaderFactory` |
 | `src/sampath_sales/storage.py` | Safe CSV creation and appending |
+| `src/sampath_sales/reporting.py` | CSV report creation without overwrites, with spreadsheet-safe text |
 | `src/sampath_sales/auth.py` | Password hashing, verification and authentication |
 | `src/sampath_sales/config.py` | File locations and CSV headers |
 | `scripts/generate_sample_data.py` | Sample and large-dataset generator |
@@ -363,7 +366,8 @@ After logging in, the main menu appears:
 5. Weekly Sales Analysis of Supermarket Network
 6. Total Sales Analysis
 7. Sales Analysis of All Branches
-8. Log out
+8. Export a Sales Report to CSV
+9. Log out
 ```
 
 Close a chart window to return to the menu.
@@ -379,14 +383,15 @@ Close a chart window to return to the menu.
 | 5 Weekly analysis | None | Week range, total, average per day, average per sale | None |
 | 6 Total sales | Start date, end date | Number of sales and total value | None |
 | 7 All branches | Start date, end date | Total per branch | Bar chart |
-| 8 Log out | None | Ends the session | None |
+| 8 Export report | Report type, optional ID, start date, end date, new CSV path | Writes a summary without overwriting existing files | None |
+| 9 Log out | None | Ends the session | None |
 
 ### Example: Branch Analysis
 
 Date filters are inclusive. Leave either bound blank for an open-ended range, or leave both blank for all dates.
 
 ```text
-Enter your choice (1-8): 3
+Enter your choice (1-9): 3
 Enter Branch ID: B001
 Enter start date YYYY-MM-DD (blank for no lower bound): 2024-12-01
 Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
@@ -405,6 +410,24 @@ Maximum Price: 24,848.56 LKR
 Minimum Price: 188.29 LKR
 Median Price: 14,467.83 LKR
 ```
+
+### Example: Export a Network Total CSV
+
+```text
+Enter your choice (1-9): 8
+===== Export Sales Report =====
+1. One branch summary
+2. One product summary
+3. Network total summary
+4. Totals for all branches
+Choose report type (1-4): 3
+Enter start date YYYY-MM-DD (blank for no lower bound): 2024-12-01
+Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
+Enter new .csv report path: reports/december-total.csv
+Report exported to reports/december-total.csv
+```
+
+Exports create a new CSV file and refuse to overwrite an existing file.
 
 ### Example: Weekly Analysis
 
@@ -587,11 +610,11 @@ The test files and coverage areas above document the current test plan and regre
 | Salted password hashing and login | Completed |
 | Streaming and chunked CSV loading | Completed |
 | Factory, Singleton and Command patterns | Completed |
-| Automated test suite (64 tests) | Completed |
+| Automated test suite (86 tests) | Completed |
 | Sample and large-dataset generator | Completed |
 | GitHub Actions CI | Completed |
 | Add-product and add-user menu options | Idea |
-| Export analysis results to CSV or PDF | Idea |
+| Export filtered summaries to CSV | Completed |
 | Inclusive date-range filters for sales analyses | Completed |
 | Role-based access (for example read-only staff) | Idea |
 | Database backend (SQLite or PostgreSQL) behind the existing loader interface | Idea |

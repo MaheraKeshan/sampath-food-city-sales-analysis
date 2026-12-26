@@ -104,29 +104,30 @@ def test_hash_password_rejects_iterations_outside_policy(iterations):
 
 
 def test_tc11_menu_lists_all_options(make_session):
-    session = make_session(["8"])
+    session = make_session(["9"])
     cli.run_menu(session.context)
 
     for number in range(1, 9):
         assert any(line.startswith(f"{number}. ") for line in session.output)
+    assert any(line.startswith("9. Log out") for line in session.output)
 
 
 def test_logout_option_ends_menu_cleanly(make_session):
     """Regression: choosing 8 used to crash because the code tested for '9'."""
-    session = make_session(["8"])
+    session = make_session(["9"])
     cli.run_menu(session.context)
     assert "Logged out." in session.output
 
 
 def test_invalid_menu_choice_is_reported_and_menu_continues(make_session):
-    session = make_session(["99", "", "x", "8"])
+    session = make_session(["99", "", "x", "9"])
     cli.run_menu(session.context)
     assert session.text.count("Invalid choice") == 3
 
 
 def test_tc9_and_tc10_menu_drives_add_commands(make_session, paths):
     session = make_session(
-        ["1", "B002", "Second", "Kandy", "2", "B002", "P001", "500", "8"]
+        ["1", "B002", "Second", "Kandy", "2", "B002", "P001", "500", "9"]
     )
     cli.run_menu(session.context)
 
@@ -140,7 +141,7 @@ def test_menu_runs_parameterised_analysis(make_session, add_sales):
         [
             "3", "B001", "2024-12-01", "2024-12-02",
             "4", "P001", "2024-12-01", "2024-12-02",
-            "6", "2024-12-01", "2024-12-02", "8",
+            "6", "2024-12-01", "2024-12-02", "9",
         ]
     )
     cli.run_menu(session.context)
@@ -166,7 +167,7 @@ def test_main_end_to_end(tmp_path, monkeypatch, capsys):
     paths = DataPaths(tmp_path)
     cli.initialise_data_files(paths)
     write_csv(paths.users, ["Username", "Password"], [["admin", hash_password("pw", iterations=1000)]])
-    inputs = iter(["admin", "6", "", "", "8"])
+    inputs = iter(["admin", "6", "", "", "9"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "pw")
 

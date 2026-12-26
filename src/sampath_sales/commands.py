@@ -20,6 +20,7 @@ from sampath_sales.config import (
     DataPaths,
 )
 from sampath_sales.data_loader import DataLoaderFactory
+from sampath_sales.reporting import export_csv_report
 from sampath_sales.storage import append_rows
 
 
@@ -277,3 +278,83 @@ class AllBranchesMonthlySalesAnalysisCommand(Command):
             ctx.say(f"Branch ID: {branch_id}, Total Sales: {format_lkr(total)}")
         if ctx.show_plots:
             plots.plot_branch_totals(totals, self.month, start, end)
+
+
+class ExportReportCommand(Command):
+    """Export a filtered sales summary to a new CSV file."""
+
+    def execute(self) -> None:
+        ctx = self.context
+        ctx.say("\n===== Export Sales Report =====")
+        ctx.say("1. One branch summary")
+        ctx.say("2. One product summary")
+        ctx.say("3. Network total summary")
+        ctx.say("4. Totals for all branches")
+        report_type = ctx.ask("Choose report type (1-4): ")
+        if report_type not in {"1", "2", "3", "4"}:
+            ctx.say("Invalid report type. Nothing was exported.")
+            return
+
+        entity_id = None
+        if report_type == "1":
+            entity_id = ctx.ask("Enter Branch ID: ")
+        elif report_type == "2":
+            entity_id = ctx.ask("Enter Product ID: ")
+
+        start_text = ctx.ask("Enter start date YYYY-MM-DD (blank for no lower bound): ")
+        end_text = ctx.ask("Enter end date YYYY-MM-DD (blank for no upper bound): ")
+        output_path = ctx.ask("Enter new .csv report path: ")
+        if not output_path:
+            ctx.say("A report path is required. Nothing was exported.")
+            return
+
+        try:
+            start, end = analysis.validate_date_range(start_text or None, end_text or None)
+            headers, rows = self._report_rows(report_type, entity_id, start, end)
+            path = export_csv_report(output_path, headers, rows)
+        except (OSError, ValueError) as error:
+            ctx.say(f"Export failed: {error}")
+            return
+        ctx.say(f"Report exported to {path}")
+
+    def _report_rows(self, report_type, entity_id, start, end):
+        ctx = self.context
+        start_label = start.isoformat() if start else ""
+        end_label = end.isoformat() if end else ""
+        if report_type == "1":
+            summary = analysis.branch_sales_summary(
+                ctx.sales(), entity_id, start_date=start, end_date=end
+            )
+            return (
+                ["Branch ID", "Start Date", "End Date", "Transactions", "Total Sales (LKR)", "Average Sale (LKR)"],
+                [[entity_id, start_label, end_label, summary.count, f"{summary.total:.2f}", f"{summary.average:.2f}"]],
+            )
+        if report_type == "2":
+            summary = analysis.price_summary(ctx.sales(), entity_id, start, end)
+            metrics = (
+                [f"{summary.average:.2f}", f"{summary.maximum:.2f}", f"{summary.minimum:.2f}", f"{summary.median:.2f}"]
+                if summary.amounts
+                else ["", "", "", ""]
+            )
+            return (
+                ["Product ID", "Start Date", "End Date", "Transactions", "Average Sale (LKR)", "Maximum Sale (LKR)", "Minimum Sale (LKR)", "Median Sale (LKR)"],
+                [[entity_id, start_label, end_label, summary.count, *metrics]],
+            )
+        if report_type == "3":
+            summary = analysis.total_summary(ctx.sales(), start, end)
+            return (
+                ["Start Date", "End Date", "Transactions", "Total Sales (LKR)"],
+                [[start_label, end_label, summary.transactions, f"{summary.total:.2f}"]],
+            )
+
+        branch_ids = [row[0] for row in ctx.rows(ctx.paths.branches)]
+        totals = analysis.branch_totals(
+            ctx.sales(), branch_ids, start_date=start, end_date=end
+        )
+        return (
+            ["Branch ID", "Start Date", "End Date", "Total Sales (LKR)"],
+            [
+                [branch_id, start_label, end_label, f"{total:.2f}"]
+                for branch_id, total in totals.items()
+            ],
+        )
