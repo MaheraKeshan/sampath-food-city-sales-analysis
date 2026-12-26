@@ -136,7 +136,13 @@ def test_tc9_and_tc10_menu_drives_add_commands(make_session, paths):
 
 def test_menu_runs_parameterised_analysis(make_session, add_sales):
     add_sales([["B001", "P001", "100", "2024-12-01"], ["B001", "P001", "300", "2024-12-02"]])
-    session = make_session(["3", "B001", "2024-12", "4", "P001", "6", "8"])
+    session = make_session(
+        [
+            "3", "B001", "2024-12-01", "2024-12-02",
+            "4", "P001", "2024-12-01", "2024-12-02",
+            "6", "2024-12-01", "2024-12-02", "8",
+        ]
+    )
     cli.run_menu(session.context)
 
     assert "Total Sales: 400.00 LKR" in session.output
@@ -160,7 +166,7 @@ def test_main_end_to_end(tmp_path, monkeypatch, capsys):
     paths = DataPaths(tmp_path)
     cli.initialise_data_files(paths)
     write_csv(paths.users, ["Username", "Password"], [["admin", hash_password("pw", iterations=1000)]])
-    inputs = iter(["admin", "6", "8"])
+    inputs = iter(["admin", "6", "", "", "8"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "pw")
 

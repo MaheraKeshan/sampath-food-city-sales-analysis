@@ -60,11 +60,12 @@ I built it as a personal project to practise object-oriented design and testing 
 
 ### 📊 Sales Analysis
 
-- **Branch analysis:** total and average sales for one branch, optionally limited to one `YYYY-MM` month, with a histogram.
-- **Product analysis:** average, maximum, minimum and median sale amount for a product, with a box plot.
+- **Branch analysis:** total and average sales for one branch over an inclusive date range, with a histogram.
+- **Product analysis:** average, maximum, minimum and median sale amount over an optional date range, with a box plot.
 - **Weekly analysis:** network sales for the current Monday-to-Sunday week, with total, average per day and average per sale.
-- **Total sales:** number of sales and their combined value.
-- **All branches:** per-branch totals (optionally for one month), including branches with no sales, with a bar chart.
+- **Total sales:** number and combined value of sales over an optional date range.
+- **All branches:** per-branch totals over an inclusive date range, including branches with no sales, with a bar chart.
+- Leave either date bound blank for an open-ended range; leave both blank to include all dates.
 
 ### 📝 Data Entry
 
@@ -357,10 +358,10 @@ After logging in, the main menu appears:
 ===== Main Menu =====
 1. Add a New Branch
 2. Add a New Sale
-3. Monthly Sales Analysis of a Specific Branch
-4. Price Analysis of a Specific Product
+3. Sales Analysis of a Specific Branch
+4. Product Sales Analysis
 5. Weekly Sales Analysis of Supermarket Network
-6. Analysis of Total Sales Amounts of Purchases
+6. Total Sales Analysis
 7. Sales Analysis of All Branches
 8. Log out
 ```
@@ -373,21 +374,24 @@ Close a chart window to return to the menu.
 |---|---|---|---|
 | 1 Add a New Branch | Branch ID, name, location | Confirmation | None |
 | 2 Add a New Sale | Branch ID, product ID, amount | Confirmation (date set to today) | None |
-| 3 Branch analysis | Branch ID, optional `YYYY-MM` | Total and average sales | Histogram |
-| 4 Product analysis | Product ID | Average, maximum, minimum, median | Box plot |
+| 3 Branch analysis | Branch ID, start date, end date | Total and average sales | Histogram |
+| 4 Product analysis | Product ID, start date, end date | Average, maximum, minimum, median | Box plot |
 | 5 Weekly analysis | None | Week range, total, average per day, average per sale | None |
-| 6 Total sales | None | Number of sales and total value | None |
-| 7 All branches | Optional `YYYY-MM` | Total per branch | Bar chart |
+| 6 Total sales | Start date, end date | Number of sales and total value | None |
+| 7 All branches | Start date, end date | Total per branch | Bar chart |
 | 8 Log out | None | Ends the session | None |
 
 ### Example: Branch Analysis
 
+Date filters are inclusive. Leave either bound blank for an open-ended range, or leave both blank for all dates.
+
 ```text
 Enter your choice (1-8): 3
 Enter Branch ID: B001
-Enter month as YYYY-MM (leave blank for all dates): 2024-12
+Enter start date YYYY-MM-DD (blank for no lower bound): 2024-12-01
+Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
 
-===== Monthly Sales Analysis - Branch B001 (2024-12) =====
+===== Sales Analysis - Branch B001 (2024-12-01 to 2024-12-31) =====
 Total Sales: 243,496.54 LKR
 Average Sales: 12,815.61 LKR
 ```
@@ -588,7 +592,7 @@ The test files and coverage areas above document the current test plan and regre
 | GitHub Actions CI | Completed |
 | Add-product and add-user menu options | Idea |
 | Export analysis results to CSV or PDF | Idea |
-| Date-range filters beyond a single month | Idea |
+| Inclusive date-range filters for sales analyses | Completed |
 | Role-based access (for example read-only staff) | Idea |
 | Database backend (SQLite or PostgreSQL) behind the existing loader interface | Idea |
 
