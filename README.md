@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT license"/>
 </p>
 
-A secure, login-protected **command-line sales analysis system** for a supermarket network, built with **Python, the standard-library `csv` module, and Matplotlib**.
+A secure, login-protected sales analysis application for a supermarket network, with a **Python command-line interface and an optional PySide6 desktop GUI**, built on CSV/SQLite storage and Matplotlib.
 
 Managers can record branches and sales, then produce branch, product, weekly and network-wide analyses with charts. Data is streamed from disk, so the same code handles a 200-row demo file and a million-row dataset in a few megabytes of memory.
 
@@ -97,8 +97,9 @@ I built it as a personal project to practise object-oriented design and testing 
 ### ⚙️ Development
 
 - Layered, modular package under `src/`.
+- Optional PySide6 desktop workspace with dashboard, sales/catalog screens, reports, charts, audits, and backups.
 - Dependency injection for easy testing.
-- 114 automated tests with pytest.
+- 129 automated tests with pytest.
 - GitHub Actions workflow running the tests on Python 3.10 to 3.13.
 
 ---
@@ -108,6 +109,7 @@ I built it as a personal project to practise object-oriented design and testing 
 | Category | Technology |
 |---|---|
 | Programming Language | Python 3.10+ |
+| Desktop GUI | PySide6 / Qt Widgets (optional install extra) |
 | Charts | Matplotlib |
 | Data Storage | CSV files by default; optional SQLite (`sqlite3`, standard library) |
 | Statistics | Python `statistics` module |
@@ -117,7 +119,7 @@ I built it as a personal project to practise object-oriented design and testing 
 | Continuous Integration | GitHub Actions |
 | Version Control | Git and GitHub |
 
-The only runtime dependency is Matplotlib.
+Matplotlib is required for the analysis and charts; PySide6 is an optional dependency for the desktop GUI.
 
 ---
 
@@ -127,9 +129,13 @@ The application is layered so that each part has one job and depends only on the
 
 ```mermaid
 flowchart LR
-    CLI["cli.py<br/>login + menu"] --> CMD["commands.py<br/>Command pattern"]
-    CLI --> AUTH["auth.py<br/>password hashing"]
-    CMD --> ANA["analysis.py<br/>pure functions"]
+    CLI["cli.py<br/>terminal interface"] --> CMD["commands.py<br/>Command pattern"]
+    GUI["desktop_ui.py<br/>PySide6 / Qt Widgets"] --> APP["desktop_service.py<br/>in-process services"]
+    APP --> ANA["analysis.py<br/>pure functions"]
+    APP --> STORE["stores.py<br/>RowStore"]
+    APP --> AUTH["auth.py<br/>password hashing"]
+    CLI --> AUTH
+    CMD --> ANA
     CMD --> PLT["plots.py<br/>matplotlib charts"]
     CMD --> STORE["stores.py<br/>RowStore"]
     CMD --> RPT["reporting.py<br/>CSV exports"]
@@ -188,8 +194,11 @@ classDiagram
 
 | Component | Responsibility |
 |---|---|
-| `src/sampath_sales/cli.py` | Argument parsing, login loop and main menu |
-| `src/sampath_sales/commands.py` | `AppContext` and one `Command` class per menu action |
+| `src/sampath_sales/cli.py` | Argument parsing, login loop and terminal menu |
+| `src/sampath_sales/desktop.py` | PySide6 desktop application startup and storage selection |
+| `src/sampath_sales/desktop_ui.py` | Qt Widgets, dialogs, tables, reports, charts, and navigation |
+| `src/sampath_sales/desktop_service.py` | In-process use cases shared with desktop widgets, using existing analysis/storage/auth |
+| `src/sampath_sales/commands.py` | `AppContext` and one `Command` class per terminal menu action |
 | `src/sampath_sales/analysis.py` | Pure analysis functions and result objects (no I/O) |
 | `src/sampath_sales/plots.py` | Matplotlib charts, imported lazily |
 | `src/sampath_sales/data_loader.py` | `DataLoader`, `CSVDataLoader` and the singleton `DataLoaderFactory` |
@@ -285,6 +294,12 @@ For development and testing:
 python -m pip install -e ".[dev]"
 ```
 
+To include the optional desktop GUI as well:
+
+```bash
+python -m pip install -e ".[gui]"
+```
+
 ### 4. Start the Application
 
 ```bash
@@ -297,7 +312,13 @@ If the command is not found, run it as a module:
 python -m sampath_sales
 ```
 
-Sample data is included in `data/`. Log in with one of the demo accounts:
+Start the PySide6 desktop workspace (install `.[gui]` first):
+
+```bash
+sampath-sales-desktop
+```
+
+The desktop app accepts the same storage options, for example `sampath-sales-desktop --storage sqlite`. Sample data is included in `data/`. Log in with one of the demo accounts:
 
 | Username | Password | Role |
 |---|---|---|
@@ -608,9 +629,9 @@ Then add a row `username,<hash>,<role>` to `users.csv`, using one of `admin`, `m
 ### Known Limitations
 
 - The demo accounts use deliberately weak passwords and are published in this README. **Replace them before any real use.**
-- Roles are stored in a local CSV file. This is suitable for a single-user/local CLI, not a trusted authorization boundary when users can edit the data files.
+- Roles are stored in the local selected data store. This is suitable for a local desktop application, not a trusted authorization boundary when users can edit the data files.
 - CSV files are not encrypted, and there is no audit log of who changed what.
-- CSV storage is designed for a single user at a time; simultaneous writers could interleave rows. SQLite provides database transactions, but this remains a local CLI rather than a hosted multi-user service.
+- CSV storage is designed for a single user at a time; simultaneous writers could interleave rows. SQLite provides database transactions, but the application remains local rather than a hosted multi-user service.
 
 ---
 
@@ -646,6 +667,8 @@ $env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
 | `tests/test_reporting.py` | 3 | CSV serialization, spreadsheet-safe text, and overwrite protection |
 | `tests/test_maintenance.py` | 6 | CSV headers, integrity findings, capped issue details, and backup copying |
 | `tests/test_stores.py` | 5 | SQLite import, legacy-role normalization, persistence operations, one-time seeding, backup, and path safety |
+| `tests/test_desktop_service.py` | 12 | Desktop authentication, CRUD permissions, input validation, bounded table data, reports, and CSV/SQLite persistence |
+| `tests/test_desktop_cli.py` | 3 | Desktop launcher storage and database arguments |
 
 ### Test Coverage Areas
 
@@ -686,7 +709,7 @@ The test files and coverage areas above document the current test plan and regre
 | Salted password hashing and login | Completed |
 | Streaming and chunked CSV loading | Completed |
 | Factory, Singleton and Command patterns | Completed |
-| Automated test suite (114 tests) | Completed |
+| Automated test suite (129 tests) | Completed |
 | Sample and large-dataset generator | Completed |
 | GitHub Actions CI | Completed |
 | Add and update product catalog through the menu | Completed |
@@ -696,8 +719,8 @@ The test files and coverage areas above document the current test plan and regre
 | Role-based access for admin, manager, and read-only staff | Completed |
 | Product revenue rankings, sales trends, and branch comparisons | Completed |
 | CSV data audits and timestamped backups | Completed |
-| Optional SQLite storage backend | In progress |
 | Optional SQLite storage backend behind the row-store interface | Completed |
+| PySide6 desktop GUI with in-process service layer | In progress |
 
 "Idea" items are possible next steps and have not been started.
 
