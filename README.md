@@ -80,6 +80,7 @@ I built it as a personal project to practise object-oriented design and testing 
 - PBKDF2-HMAC-SHA256 salted password hashes; no plain-text passwords.
 - Hidden password entry.
 - Constant-time hash comparison.
+- Role-based permissions for administrators, managers and read-only staff.
 
 ### 📦 Large Dataset Handling
 
@@ -93,7 +94,7 @@ I built it as a personal project to practise object-oriented design and testing 
 
 - Layered, modular package under `src/`.
 - Dependency injection for easy testing.
-- 86 automated tests with pytest.
+- 89 automated tests with pytest.
 - GitHub Actions workflow running the tests on Python 3.10 to 3.13.
 
 ---
@@ -292,11 +293,11 @@ python -m sampath_sales
 
 Sample data is included in `data/`. Log in with one of the demo accounts:
 
-| Username | Password |
-|---|---|
-| `admin` | `admin123` |
-| `manager` | `password` |
-| `staff` | `123456` |
+| Username | Password | Role |
+|---|---|---|
+| `admin` | `admin123` | `admin` — all options |
+| `manager` | `password` | `manager` — sales entry, analysis, and CSV export |
+| `staff` | `123456` | `staff` — analysis and CSV export only |
 
 These accounts exist for demonstration only. Replace `data/users.csv` before using the application for anything real (see [Security](#-security)).
 
@@ -471,7 +472,7 @@ All data lives in four CSV files in the data folder. Missing files are created a
 
 | File | Columns |
 |---|---|
-| `users.csv` | `Username, Password` (a PBKDF2-SHA256 hash, never plain text) |
+| `users.csv` | `Username, Password, Role` (PBKDF2-SHA256 hash and role: `admin`, `manager`, or `staff`) |
 | `branches.csv` | `Branch ID, Branch Name, Location` |
 | `products.csv` | `Product ID, Product Name` |
 | `sales.csv` | `Branch ID, Product ID, Amount Sold, Date` |
@@ -510,7 +511,7 @@ There is no menu option for these yet. Add a product by appending a row to `prod
 python -c "from sampath_sales.auth import hash_password; print(hash_password('your-password'))"
 ```
 
-Then add a row `username,<hash>` to `users.csv`.
+Then add a row `username,<hash>,<role>` to `users.csv`, using one of `admin`, `manager`, or `staff`. Legacy two-column rows and invalid role names are treated as read-only `staff` accounts.
 
 **Important:** back up your CSV files before bulk edits. The format is simple text, so any spreadsheet program can open them, but saving from some programs can change quoting or dates.
 
@@ -527,6 +528,14 @@ Then add a row `username,<hash>` to `users.csv`.
 - Password entry is hidden in the terminal.
 - Login allows three attempts, then exits.
 
+### Role-Based Access
+
+- `admin` can add branches and sales, run analyses, and export reports.
+- `manager` can add sales, run analyses, and export reports, but cannot add branches.
+- `staff` can run analyses and export reports, but cannot change source data.
+- Legacy two-column user rows and unrecognized role values default to `staff` permissions.
+- The CLI hides unavailable actions and rejects attempts to select them directly.
+
 ### Input Handling
 
 - Every user-supplied value is validated before it is written.
@@ -536,7 +545,7 @@ Then add a row `username,<hash>` to `users.csv`.
 ### Known Limitations
 
 - The demo accounts use deliberately weak passwords and are published in this README. **Replace them before any real use.**
-- Access control is all-or-nothing: every logged-in user can use every menu option.
+- Roles are stored in a local CSV file. This is suitable for a single-user/local CLI, not a trusted authorization boundary when users can edit the data files.
 - CSV files are not encrypted, and there is no audit log of who changed what.
 - CSV storage is designed for a single user at a time; simultaneous writers could interleave rows.
 
@@ -568,9 +577,10 @@ $env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
 
 | File | Tests | Covers |
 |---|---|---|
-| `tests/test_commands.py` | 30 | Adding data, every analysis, validation, malformed rows, charts |
-| `tests/test_cli.py` | 16 | Login, password hashing, menu, full start-to-finish runs |
-| `tests/test_data_loader.py` | 18 | Factory, singleton, CSV loading, chunking, analysis functions, 100,000-row streaming |
+| `tests/test_commands.py` | 35 | Adding data, analyses, validation, CSV exports, malformed rows, charts |
+| `tests/test_cli.py` | 23 | Login, roles, password hashing, menu, full start-to-finish runs |
+| `tests/test_data_loader.py` | 28 | Factory, singleton, CSV loading, chunking, analyses, date and amount validation |
+| `tests/test_reporting.py` | 3 | CSV serialization, spreadsheet-safe text, and overwrite protection |
 
 ### Test Coverage Areas
 
@@ -610,13 +620,13 @@ The test files and coverage areas above document the current test plan and regre
 | Salted password hashing and login | Completed |
 | Streaming and chunked CSV loading | Completed |
 | Factory, Singleton and Command patterns | Completed |
-| Automated test suite (86 tests) | Completed |
+| Automated test suite (89 tests) | Completed |
 | Sample and large-dataset generator | Completed |
 | GitHub Actions CI | Completed |
 | Add-product and add-user menu options | Idea |
 | Export filtered summaries to CSV | Completed |
 | Inclusive date-range filters for sales analyses | Completed |
-| Role-based access (for example read-only staff) | Idea |
+| Role-based access for admin, manager, and read-only staff | Completed |
 | Database backend (SQLite or PostgreSQL) behind the existing loader interface | Idea |
 
 "Idea" items are possible next steps and have not been started.

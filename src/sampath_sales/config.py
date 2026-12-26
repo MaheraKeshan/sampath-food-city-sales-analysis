@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-USER_HEADERS = ["Username", "Password"]
+USER_HEADERS = ["Username", "Password", "Role"]
 BRANCH_HEADERS = ["Branch ID", "Branch Name", "Location"]
 PRODUCT_HEADERS = ["Product ID", "Product Name"]
 SALE_HEADERS = ["Branch ID", "Product ID", "Amount Sold", "Date"]

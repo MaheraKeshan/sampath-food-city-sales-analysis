@@ -34,6 +34,7 @@ class AppContext:
     output_fn: Callable[..., None] = lambda message: print(message)
     today_fn: Callable[[], date] = date.today
     loader_factory: DataLoaderFactory = field(default_factory=DataLoaderFactory)
+    user_role: str = "staff"
 
     def ask(self, prompt: str) -> str:
         return self.input_fn(prompt).strip()

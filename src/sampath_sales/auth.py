@@ -13,6 +13,8 @@ from sampath_sales.data_loader import DataLoaderFactory
 _ALGORITHM = "pbkdf2_sha256"
 _DEFAULT_ITERATIONS = 200_000
 _MAX_ITERATIONS = 1_000_000
+VALID_ROLES = {"admin", "manager", "staff"}
+DEFAULT_ROLE = "staff"
 
 
 def _valid_iterations(iterations: int) -> bool:
@@ -60,13 +62,27 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
-def authenticate(users_file: str | Path, username: str, password: str) -> bool:
-    """Return True when the username exists and the password matches."""
+def authenticate_user(
+    users_file: str | Path, username: str, password: str
+) -> str | None:
+    """Return the authenticated user's role, or None when credentials are invalid.
+
+    Legacy two-column rows and unrecognized role values are restricted to the
+    read-only ``staff`` role instead of implicitly granting elevated access.
+    """
     loader = DataLoaderFactory().create_loader(users_file)
     for row in loader.iter_rows():
         if len(row) >= 2 and row[0] == username:
-            return verify_password(password, row[1])
-    return False
+            if not verify_password(password, row[1]):
+                return None
+            role = row[2].strip().lower() if len(row) >= 3 else DEFAULT_ROLE
+            return role if role in VALID_ROLES else DEFAULT_ROLE
+    return None
+
+
+def authenticate(users_file: str | Path, username: str, password: str) -> bool:
+    """Return True when the username exists and the password matches."""
+    return authenticate_user(users_file, username, password) is not None
 
 
 def has_users(users_file: str | Path) -> bool:

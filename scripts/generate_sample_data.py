@@ -11,7 +11,7 @@ A large data set for testing performance (streamed to disk, ~1 million rows)::
 
     python scripts/generate_sample_data.py --rows 1000000 --output-dir large_data
 
-Demo logins created: admin/admin123, manager/password, staff/123456.
+Demo logins created: admin/admin123 (admin), manager/password (manager), staff/123456 (staff).
 These are for demonstration only. Never reuse them anywhere real.
 """
 
@@ -36,7 +36,11 @@ from sampath_sales.config import (  # noqa: E402
     DataPaths,
 )
 
-DEMO_USERS = [("admin", "admin123"), ("manager", "password"), ("staff", "123456")]
+DEMO_USERS = [
+    ("admin", "admin123", "admin"),
+    ("manager", "password", "manager"),
+    ("staff", "123456", "staff"),
+]
 BRANCHES = [
     ["B001", "Main Branch", "Colombo"],
     ["B002", "Sub Branch 1", "Kandy"],
@@ -98,7 +102,10 @@ def main() -> None:
     write_csv(
         paths.users,
         USER_HEADERS,
-        ([name, hash_password(password)] for name, password in DEMO_USERS),
+        (
+            [name, hash_password(password), role]
+            for name, password, role in DEMO_USERS
+        ),
     )
     write_csv(paths.branches, BRANCH_HEADERS, BRANCHES)
     write_csv(paths.products, PRODUCT_HEADERS, PRODUCTS)
