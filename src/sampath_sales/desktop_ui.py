@@ -40,8 +40,9 @@ from sampath_sales.desktop_service import DesktopService
 
 
 APP_STYLE = """
-QWidget { background: #f4f7fb; color: #19283d; font-family: 'Segoe UI', sans-serif; font-size: 14px; }
-QMainWindow { background: #f4f7fb; }
+QWidget { color: #19283d; font-family: 'Segoe UI', sans-serif; font-size: 14px; }
+QLabel { background: transparent; }
+QMainWindow, QDialog, QWidget#appRoot, QWidget#contentArea { background: #f4f7fb; }
 QLabel#eyebrow { color: #718198; font-size: 11px; font-weight: 700; letter-spacing: 1px; }
 QLabel#pageTitle { color: #17263c; font-size: 25px; font-weight: 700; }
 QLabel#muted { color: #718198; }
@@ -645,6 +646,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("Sampath Food City · Sales Desk")
         self.resize(1320, 850)
         root = QWidget()
+        root.setObjectName("appRoot")
         root_layout = QHBoxLayout(root)
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
@@ -685,6 +687,7 @@ class MainWindow(QMainWindow):
         side_layout.addWidget(user_label)
         root_layout.addWidget(sidebar)
         content = QWidget()
+        content.setObjectName("contentArea")
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(0, 0, 0, 0)
         topbar = QHBoxLayout()
