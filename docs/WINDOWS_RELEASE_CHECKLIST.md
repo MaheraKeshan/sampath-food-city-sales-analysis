@@ -1,6 +1,6 @@
 # Windows clean-install, update, and data-retention release checklist
 
-The GitHub Actions workflow builds the portable `SampathSalesDesk` on Windows and checks that the packaged executable starts its argument parser. A release owner should also run this end-to-end checklist on a clean Windows 10/11 VM or a fresh standard-user profile; Qt GUI interactions and user-profile retention are not exercised by the headless CI smoke test.
+The GitHub Actions workflow builds the portable `SampathSalesDesk` on Windows and smoke-tests importing its packaged GUI modules. A release owner should also run this end-to-end checklist on a clean Windows 10/11 VM or a fresh standard-user profile; first-run dialog interactions and user-profile retention are not exercised by the CI smoke test.
 
 ## Clean install
 
@@ -15,7 +15,7 @@ The GitHub Actions workflow builds the portable `SampathSalesDesk` on Windows an
 ## Backup, restore, and import
 
 - [ ] Create a backup in a separate folder and verify it contains the selected backend's full data set.
-- [ ] Use **Preview & restore backup**; inspect the row count and findings before confirming. Verify canceled restore leaves current data untouched.
+- [ ] Use **Preview import / restore**; inspect the row count and findings before confirming. Verify canceled restore leaves current data untouched.
 - [ ] Restore the backup and confirm users, branch/product catalogs, and transactions match the backup.
 - [ ] Preview/import a valid CSV backup into SQLite (when testing SQLite mode); verify malformed headers/row shapes are rejected before data is replaced.
 - [ ] Confirm audit events are appended to `audit.jsonl` and contain no password values or password hashes.

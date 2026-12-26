@@ -8,12 +8,13 @@
   <img src="https://img.shields.io/badge/CSV%20%2B%20SQLite-Storage-orange?style=flat-square" alt="CSV and SQLite storage"/>
   <img src="https://img.shields.io/badge/Tests-Pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="Pytest"/>
   <img src="https://github.com/MaheraKeshan/sampath-food-city-sales-analysis/actions/workflows/tests.yml/badge.svg" alt="Tests workflow status"/>
+  <img src="https://github.com/MaheraKeshan/sampath-food-city-sales-analysis/actions/workflows/windows-package.yml/badge.svg" alt="Windows package workflow status"/>
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT license"/>
 </p>
 
-A secure, login-protected sales analysis application for a supermarket network, with a **Python command-line interface and an optional PySide6 desktop GUI**, built on CSV/SQLite storage and Matplotlib.
+A login-protected sales analysis application for a supermarket network, with a **Python command-line interface and an optional PySide6 desktop application**, built on CSV/SQLite storage and Matplotlib. The GUI is a native Qt Widgets application: it calls Python services in-process (there is no web API or browser-based interface).
 
-Managers can record branches and sales, then produce branch, product, weekly and network-wide analyses with charts. Data is streamed from disk, so the same code handles a 200-row demo file and a million-row dataset in a few megabytes of memory.
+Users can record sales and manage the product/branch catalogs according to their role, then produce branch, product, weekly, date-filtered, trend, and network-wide analyses. CSV rows are streamed for analysis; the sales browser deliberately shows only a bounded recent snapshot. The shipped sample data contains no user accounts or default passwords.
 
 **Focus areas:** object-oriented design, SOLID principles, design patterns (Factory, Singleton, Command), clean code, large-file processing, input validation, password security, and automated testing.
 
@@ -32,7 +33,7 @@ Managers can record branches and sales, then produce branch, product, weekly and
 - [🔒 Security](#-security)
 - [🧪 Testing](#-testing)
 - [📚 Further Documentation](#-further-documentation)
-- [🚧 Development Roadmap](#-development-roadmap)
+- [🚧 Project Status](#-project-status)
 - [🤝 Contributing](#-contributing)
 - [📄 License](#-license)
 - [👨‍💻 Author](#-author)
@@ -43,7 +44,7 @@ Managers can record branches and sales, then produce branch, product, weekly and
 
 Sampath Food City is modelled on a Sri Lankan supermarket chain whose branches record every transaction at a point-of-sale system. At the end of each month the data is analysed to support management decisions. Doing that on paper is slow and error-prone, so this project provides a small, reliable tool that does it automatically.
 
-Users log in, add branches and sales, and run analyses from a numbered menu. Every result is printed as text, and most are also drawn as a chart.
+In the CLI, users log in and choose actions from a numbered, role-filtered menu; results are printed as text and some analyses also open charts. The desktop provides a visual dashboard, tables, forms, reports, and maintenance pages for the same in-process services.
 
 The application emphasizes:
 
@@ -66,13 +67,14 @@ I built it as a personal project to practise object-oriented design and testing 
 - **Total sales:** number and combined value of sales over an optional date range.
 - **All branches:** per-branch totals over an inclusive date range, including branches with no sales, with a bar chart.
 - **Detailed reports:** rank products by revenue within a branch, view daily/monthly network trends, and compare branches by sales total.
-- Dashboard date ranges compare revenue and transaction totals with the immediately preceding equal-length period.
+- Dashboard date ranges show selected-period revenue and transaction counts, plus revenue change against the immediately preceding equal-length period.
 - Sales browsing supports text filtering and paging over the latest 5,000 valid rows; analytical reports stream the full dataset.
+- Common entry/report flows provide validation and success/error feedback, empty-search states, and accessible names for key tables and filters.
 - Leave either date bound blank for an open-ended range; leave both blank to include all dates.
 - Export branch, product, network-total, or all-branch summaries to a new CSV file.
 - Admin-only data audits flag malformed rows, duplicate IDs, unknown sales references, and legacy/invalid account roles.
 - Create timestamped backups and preview/restore validated CSV or SQLite backups; malformed schemas/row shapes are rejected before replacement.
-- A metadata-only `audit.jsonl` records account provisioning, password changes, role/status changes, catalog/sale maintenance, backups, and restores.
+- The desktop service writes metadata-only `audit.jsonl` events for account provisioning, password changes, role/status changes, catalog/sale maintenance, backups, and restores (CLI maintenance activity is not logged there).
 - Optional SQLite storage persists data in one local database; on first use it imports the selected CSV files once, retaining CSV as the default backend.
 
 ### 📝 Data Entry
@@ -103,10 +105,10 @@ I built it as a personal project to practise object-oriented design and testing 
 ### ⚙️ Development
 
 - Layered, modular package under `src/`.
-- Optional PySide6 desktop workspace with dashboard, sales/catalog screens, reports, charts, audits, and backups.
-- Dependency injection for easy testing.
-- 148 automated tests with pytest.
-- GitHub Actions workflow running the tests on Python 3.10 to 3.13.
+- PySide6 desktop workspace with dashboard, searchable/paginated sales, catalogs, reports/charts, account administration, audits, backup/restore, and first-run setup.
+- Optional PyInstaller onedir Windows distribution with user data stored separately from the app folder.
+- Dependency injection and a headless regression suite (149 pytest tests).
+- GitHub Actions runs tests on Python 3.10–3.13 and builds/smoke-tests the Windows package.
 
 ---
 
@@ -122,7 +124,8 @@ I built it as a personal project to practise object-oriented design and testing 
 | Password Hashing | PBKDF2-HMAC-SHA256 (`hashlib`) |
 | Command-line Parsing | `argparse` |
 | Testing | Pytest |
-| Continuous Integration | GitHub Actions |
+| Windows Packaging | PyInstaller onedir (`.[windows]` extra) |
+| Continuous Integration | GitHub Actions (Python tests and Windows package smoke test) |
 | Version Control | Git and GitHub |
 
 Matplotlib is required for the analysis and charts; PySide6 is an optional dependency for the desktop GUI.
@@ -211,7 +214,7 @@ classDiagram
 | `src/sampath_sales/storage.py` | Safe CSV creation, appending, and atomic row updates |
 | `src/sampath_sales/stores.py` | Shared row-store interface with CSV and optional SQLite implementations |
 | `src/sampath_sales/reporting.py` | CSV report creation without overwrites, with spreadsheet-safe text |
-| `src/sampath_sales/maintenance.py` | Data integrity audit and timestamped CSV backup creation |
+| `src/sampath_sales/maintenance.py` | Data integrity audits, metadata-only JSONL audit events, CSV backup preview/restore, and timestamped backup creation |
 | `src/sampath_sales/auth.py` | Password hashing, verification and authentication |
 | `src/sampath_sales/config.py` | File locations and CSV headers |
 | `scripts/generate_sample_data.py` | Sample and large-dataset generator |
@@ -237,12 +240,15 @@ This README summarizes the principles and patterns used here; [docs/ARCHITECTURE
 
 ```text
 .
-├── .github/workflows/tests.yml   CI: runs pytest on Python 3.10-3.13
-├── src/sampath_sales/            application package
-├── tests/                        pytest suite
-├── scripts/generate_sample_data.py
-├── data/                         sample CSV files
-├── docs/                         architecture, cleanup notes, original design artifacts
+├── .github/workflows/tests.yml          CI: pytest on Python 3.10-3.13
+├── .github/workflows/windows-package.yml CI: build and smoke-test Windows app
+├── src/sampath_sales/                   application package
+├── tests/                               pytest suite
+├── scripts/generate_sample_data.py      sample / performance data generator
+├── scripts/build_windows.ps1            PyInstaller onedir package build
+├── scripts/launch_desktop.py            frozen-app entry point
+├── data/                                sample CSV files (no accounts)
+├── docs/                                architecture and release checklists
 ├── examples/clean_code/          before/after clean-code examples
 ├── pyproject.toml
 ├── requirements.txt
@@ -255,7 +261,7 @@ This README summarizes the principles and patterns used here; [docs/ARCHITECTURE
 
 ### Requirements
 
-- Python 3.10 or newer (tested locally on 3.11, 3.12 and 3.13; CI also covers 3.10)
+- Python 3.10 or newer (the GitHub Actions suite runs on Python 3.10, 3.11, 3.12, and 3.13)
 - pip
 - Git
 - A desktop session if you want charts to open (otherwise use `--no-plots`)
@@ -324,49 +330,67 @@ Start the PySide6 desktop workspace (install `.[gui]` first):
 sampath-sales-desktop
 ```
 
-The desktop app accepts the same storage options, for example `sampath-sales-desktop --storage sqlite`. The bundled CSV data contains **no login accounts**. On first launch with an empty user store, the desktop presents a first-administrator setup form. From a terminal, the equivalent hidden-input bootstrap is `sampath-sales-desktop --setup-admin` (or `sampath-sales --setup-admin` for CLI users):
+The desktop app accepts the storage options described below (for example, `sampath-sales-desktop --storage sqlite`). The shipped `data/users.csv` contains only its header. On the first desktop launch against an empty user store, a local first-administrator form asks you to choose a username and password.
+
+For the CLI, bootstrap the first administrator from a terminal:
 
 ```bash
-sampath-sales-desktop --setup-admin
+sampath-sales --setup-admin
 ```
 
-This setup is allowed only while the selected user store is empty. There is no public registration or built-in/demo password. After setup, admins provision manager, admin, and staff accounts from the signed-in application.
+The CLI asks for a username and prompts for the password twice without echoing it, then continues to the login prompt. First-admin setup is permitted only while the selected user store is empty. There is no built-in account/password and no public registration. Once signed in, admins can provision staff, managers, and admins; managers can provision staff only.
 
 ### Windows Portable Desktop Package
 
-On Windows with Python installed, build the portable onedir application from the repository:
+Build the portable onedir application on a Windows build machine with Python and internet access:
 
 ```powershell
 .\scripts\build_windows.ps1
 ```
 
-Distribute the complete `dist/SampathSalesDesk/` folder (usually as a ZIP), not only the executable. On a packaged Windows launch, application data defaults to `%LOCALAPPDATA%\Sampath Food City\Sales Desk`; it is outside the package folder so replacing the application directory during an update does not remove users, catalogs, or sales. The app opens the first-admin setup form when this persistent store is empty. Users can override the storage directory with `--data-dir` or `SAMPATH_DATA_DIR`.
+The script installs the `.[windows]` extra (PySide6 Essentials and PyInstaller) and writes `dist/SampathSalesDesk/`. Distribute the **entire folder**, usually as a ZIP; the target machine does not need Python, and copying only the `.exe` is not sufficient. This is a portable folder distribution, not an MSI installer, and it is not code-signed by this project.
 
-A Windows CI workflow builds the package and smoke-tests the executable. Before each release, follow the clean-machine install, update, and data-retention procedure in [`docs/WINDOWS_RELEASE_CHECKLIST.md`](docs/WINDOWS_RELEASE_CHECKLIST.md).
+When frozen, the app stores its CSV files or SQLite database under `%LOCALAPPDATA%\Sampath Food City\Sales Desk` by default—not beside the executable. Replacing the app folder during an update therefore leaves user data in place, provided the LocalAppData folder is not deleted. An explicit `--data-dir` takes precedence; otherwise `SAMPATH_DATA_DIR` overrides the packaged default. An empty selected user store opens first-admin setup.
+
+The `Windows desktop package` GitHub Actions workflow builds the app, imports the packaged GUI modules in a smoke test, and uploads the artifact for 14 days. This is not a full interactive GUI or update-retention test. Use [`docs/WINDOWS_RELEASE_CHECKLIST.md`](docs/WINDOWS_RELEASE_CHECKLIST.md) for the clean-machine install, first-run, backup/restore, upgrade, and data-retention checks before a release.
 
 ### 5. Generate Fresh Data (Optional)
 
-The shipped sample ends on 15 December 2024, so the weekly analysis will show zero for the current week. Generate data ending today:
+The shipped sales sample ends on 15 December 2024, so it has no sales for the current week. Generate separate fresh sample data with:
 
 ```bash
-python scripts/generate_sample_data.py --rows 200
+python scripts/generate_sample_data.py --rows 200 --output-dir fresh_data
 ```
+
+The generator overwrites all four CSV files in its output directory and writes `users.csv` with a header only. **Do not point it at a data directory you need to keep**; use a new directory or back up the existing one first. To use this sample, launch the desktop with `sampath-sales-desktop --data-dir fresh_data` (first launch opens setup), or initialize it for the CLI with `sampath-sales --data-dir fresh_data --setup-admin`.
 
 ---
 
 ## 🔩 Configuration
 
-### Command-Line Options
+### CLI Options (`sampath-sales`)
 
 | Option | Description |
 |---|---|
-| `--data-dir PATH` | Folder containing the four CSV files (default: `$SAMPATH_DATA_DIR`, otherwise `./data`) |
-| `--storage csv` or `--storage sqlite` | Storage backend (default: `csv`, preserving existing behavior) |
-| `--database PATH` | SQLite database path (only with `--storage sqlite`; default: `<data-dir>/sampath_sales.sqlite3`) |
-| `--no-plots` | Print results only; do not open chart windows |
-| `--setup-admin` | Interactively create the first administrator on an empty user store |
-| `--version` | Show the version and exit |
-| `-h`, `--help` | Show help |
+| `--data-dir PATH` | Data folder (default: `$SAMPATH_DATA_DIR`, otherwise `./data`) |
+| `--storage` | Choose `csv` (default) or `sqlite` storage |
+| `--database PATH` | SQLite file path; only valid with `--storage sqlite`, otherwise `<data-dir>/sampath_sales.sqlite3` |
+| `--no-plots` | Print results without opening chart windows |
+| `--setup-admin` | Prompt for the first admin on an empty user store, then proceed to login |
+| `--version` | Print the application version and exit |
+| `-h`, `--help` | Show help and exit |
+
+### Desktop Launcher Options (`sampath-sales-desktop`)
+
+| Option | Description |
+|---|---|
+| `--data-dir PATH` | Data folder override |
+| `--storage` | Choose `csv` (default) or `sqlite` storage |
+| `--database PATH` | SQLite file path; only valid with `--storage sqlite` |
+| `--setup-admin` | Console bootstrap for an empty store when launched from an interactive terminal; normal desktop use opens a GUI setup form automatically |
+| `-h`, `--help` | Show help and exit |
+
+For terminal-first setup, prefer `sampath-sales --setup-admin`; it prompts securely and then offers the CLI login.
 
 ### Environment Variables
 
@@ -403,16 +427,31 @@ Example: create a one-million-row dataset in a separate folder and analyse it:
 
 ```bash
 python scripts/generate_sample_data.py --rows 1000000 --output-dir large_data
-sampath-sales --data-dir large_data --no-plots
+sampath-sales --data-dir large_data --setup-admin --no-plots  # first run only; prompts for first admin, then login
+sampath-sales --data-dir large_data --no-plots                # later runs
 ```
 
-Each analysis takes a few seconds and peaks at roughly 30 MB of memory, because rows are streamed rather than loaded into a list. The `large_data/` folder is ignored by Git.
+CSV rows are streamed rather than loaded into a single list. Memory use depends on the selected analysis and the number of distinct groups/periods it aggregates. The `large_data/` folder is ignored by Git.
 
 ---
 
 ## 📖 Using the Application
 
-After logging in, users see only the menu actions allowed for their role. The full admin menu is:
+### Desktop Workspace
+
+Start `sampath-sales-desktop` after installing `.[gui]`. Sign in with an account created during first-run setup or provisioned by an admin/manager. The desktop is a Qt Widgets application; it uses model/view tables and calls service methods in-process rather than communicating with a server.
+
+- **Dashboard:** choose inclusive start/end dates to view revenue and transaction counts; the revenue percentage is compared with the immediately preceding interval of the same length. The current Monday–Sunday week and up to eight recent valid sales are also shown.
+- **Sales:** search branch/product/amount/date and page through a bounded snapshot of the latest 5,000 valid transactions (50, 100, or 250 rows per page). Reports use the full dataset, not just this snapshot. Staff can browse but cannot add sales.
+- **Catalogs:** admins add branches/products and rename products. Renaming changes the catalog name, not historical sale rows.
+- **Reports:** run a network total, branch comparison, daily or monthly trend, or product ranking for a branch. Choose inclusive date filters where supported and export the displayed results to a new CSV file; exports refuse to overwrite an existing file.
+- **User accounts:** admins can create staff/manager/admin users, managers can create staff only. Admins can change roles and enable/disable accounts; the last active admin cannot be demoted or disabled. Staff do not see account administration.
+- **Data maintenance (admins):** audit the selected store, create a timestamped backup, or preview a CSV import/backup restore before confirming. A restore replaces current users, catalogs, and sales. Sign out and back in after a restore so the active account state is reloaded.
+- **Account/session:** use **Change password** to rotate your password after verifying the current one; use **Sign out** to return to login. The workspace refresh button reloads the current page.
+
+### CLI Menu
+
+After logging in, CLI users see only the menu actions allowed for their role. The full admin menu is:
 
 ```text
 ===== Main Menu (admin) =====
@@ -514,6 +553,8 @@ Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
 
 ### Example: Audit and Back Up Data
 
+The example below shows the CLI in CSV mode. With SQLite selected, the CLI uses the same maintenance action but creates a consistent SQLite database backup even though the legacy menu label says “CSV”.
+
 ```text
 Enter your choice (1-13): 12
 ===== Data Maintenance =====
@@ -569,7 +610,9 @@ Unknown Product ID 'P999'. Nothing was saved.
 
 ## 💾 Data Management
 
-CSV is the default backend: data lives in four CSV files in the data folder, and missing files are created automatically with the correct header row. SQLite is available as an opt-in backend using the command-line options above. Its four tables mirror these CSV schemas; the first run seeds the database from CSV once, and subsequent reads and writes use SQLite.
+CSV is the default backend: the four CSV files live in the selected data directory (source installs default to `./data`), and missing files are created with their headers. SQLite is an opt-in backend; its `users`, `branches`, `products`, and `sales` tables mirror these schemas. On first use, SQLite imports the configured CSVs once; after that, SQLite is authoritative and later CSV edits are not synchronized automatically.
+
+On a frozen Windows package, the default data directory is `%LOCALAPPDATA%\Sampath Food City\Sales Desk` so updates to the application folder do not overwrite user data. An explicit `--data-dir` overrides this, otherwise `SAMPATH_DATA_DIR` overrides the packaged default.
 
 | File | Columns |
 |---|---|
@@ -602,15 +645,28 @@ CSV is the default backend: data lives in four CSV files in the data folder, and
 
 ### How Writes Work
 
-New branch, product, and sales records are appended to the end of their files. Product renames use an atomic replacement of `products.csv`; if an update fails, the previous catalog remains intact. Sales rows are never changed when a product is renamed.
+New branch, product, and sales records are appended in CSV mode. Product renames replace the catalog row atomically; historical sale rows keep their product IDs. SQLite uses transactions for writes and has the additional atomic safeguards used for first-admin setup and last-admin role/status changes.
 
-### Adding Users
+### Backups, Restore, and CSV Import
 
-There is no public registration portal. A user must already be signed in to manage accounts: admins can create `staff`, `manager`, and `admin` accounts, while managers can create `staff` accounts only. Staff users cannot access account provisioning. The UI limits the available roles and the service layer checks the acting user's role independently, so hiding or altering the UI is not sufficient to grant account-creation permissions. Usernames must be unique and match the documented format; passwords must be at least 12 characters and are PBKDF2-hashed before storage. Legacy two-column rows and invalid role names are treated as read-only `staff` accounts.
+Only admins can run data audits and create backups. The CLI maintenance menu supports audit and backup; the desktop maintenance page additionally supports preview/restore and CSV import into SQLite. Backups are written to a new timestamped subfolder and do not overwrite older backups:
 
-When SQLite is selected, changing the CSV after its one-time import does not change database accounts.
+- CSV mode: the folder contains `users.csv`, `branches.csv`, `products.csv`, and `sales.csv`.
+- SQLite mode: the folder contains a consistent copy of the selected database file made with SQLite's backup API.
 
-**Important:** back up your CSV files before bulk edits. The format is simple text, so any spreadsheet program can open them, but saving from some programs can change quoting or dates.
+Choose **Preview import / restore** to validate the source before replacing current data. A CSV bundle must contain all four files with supported headers and structurally valid rows. Structural/schema errors are rejected; the preview also shows data-audit findings such as duplicate IDs or unknown references, which an admin should review before proceeding. Audit screens show up to 100 issue details at a time while retaining the full finding count and indicating when details were truncated. In CSV mode, the bundle restores the four CSV files. In SQLite mode, a SQLite backup restores the database, while a CSV bundle imports/replaces its four tables in one transaction. Restore is destructive: back up current data first, review the preview, and cancel if the source is not the intended one. Sign out/in after a successful restore because the user store may have changed.
+
+### Audit Log
+
+The desktop service appends metadata-only JSON Lines events to `audit.jsonl` in the selected data directory. It records first-admin setup, account creation, password changes, account role/status changes, sale/catalog edits, audit runs, backup creation, and restore/import. Entries contain actor/target identifiers and action metadata, not passwords or password hashes. The terminal menu's ordinary data edits, audits, and backups are **not currently written** to this log. The log is **not included** in CSV/SQLite backups and is not replaced by restoring data; retain/copy it separately if required for operations or investigations. It is a plain local file, not tamper-proof against someone with filesystem access.
+
+### Adding and Managing Users
+
+There is no public/self-registration portal. First-admin setup is available only while the selected user store is empty: the desktop opens a local setup form, while `sampath-sales --setup-admin` is the terminal bootstrap. There are no shipped demo accounts. In the desktop account page, admins can create `staff`, `manager`, and `admin` accounts; managers can create `staff` accounts only; staff and signed-out users cannot provision accounts. The CLI has no general user-provisioning screen.
+
+Usernames are normalized to lowercase and must be 3–32 characters, start with a letter or number, and then contain only letters, numbers, `.`, `_`, or `-`. Passwords must be 12–128 characters and not blank; no separate uppercase/symbol composition rule is enforced. They are PBKDF2-hashed before storage. Users can change their own password after verifying the current password. Admins can change roles and enable/disable accounts; they cannot disable themselves or disable/demote the last active admin. There is no password-reset or recovery flow. Legacy two-column user rows and unrecognized roles default to the read-only `staff` role.
+
+When SQLite is selected, editing the CSV after its one-time import does not update database accounts. The CSV data generator resets the output `users.csv` to a header-only file; use a separate output directory and back up real data before generating sample files.
 
 ---
 
@@ -618,21 +674,27 @@ When SQLite is selected, changing the CSV after its one-time import does not cha
 
 ### Password Security
 
-- Passwords are hashed with PBKDF2-HMAC-SHA256, 200,000 iterations and a random 16-byte salt per user.
-- Plain-text passwords are never stored.
-- Hashes are compared in constant time.
-- Malformed stored hashes never match.
-- Password entry is hidden in the terminal and desktop app.
-- Login allows three attempts, then exits.
+- New passwords are stored as PBKDF2-HMAC-SHA256 hashes using 200,000 iterations and a random 16-byte salt per account (the verifier caps accepted iteration counts to limit hostile inputs).
+- Plain-text passwords are never stored; hash comparison uses a constant-time comparison, and malformed/disabled-account hashes do not authenticate.
+- Password entry is hidden in terminal prompts and GUI fields.
+- CLI and desktop login allow three attempts per login dialog/session; after the third failed attempt, login closes.
 
 ### Role-Based Access
 
-- `admin` can add branches, products, and sales, run analyses, export reports, and create users of any supported role.
-- `manager` can add sales, run analyses, export reports, and create `staff` accounts; managers cannot create managers or admins.
-- `staff` can run analyses and export reports, but cannot change source data or create user accounts.
-- There is no public registration portal; account creation is limited to authenticated admins and managers with the role limits above.
-- Legacy two-column user rows and unrecognized role values default to `staff` permissions.
-- The CLI hides unavailable actions and rejects attempts to select them directly.
+The table below describes the **desktop** workspace capabilities. The CLI has its own role-filtered numbered menu and supports only first-admin bootstrap for account setup; it has no account-management or password-change screen.
+
+| Capability | Admin | Manager | Staff |
+|---|---:|---:|---:|
+| Browse sales, dashboard, and reports | Yes | Yes | Yes |
+| Record sales | Yes | Yes | No |
+| Add/edit branch and product catalogs | Yes | No | No |
+| Provision accounts (desktop) | Any supported role | Staff only | No |
+| Change other accounts' role/status (desktop) | Yes | No | No |
+| Run audits and create backups | Yes | No | No |
+| Restore/import data (desktop maintenance page) | Yes | No | No |
+| Change own password after verifying current password (desktop) | Yes | Yes | Yes |
+
+Admins cannot disable themselves or disable/demote the last active admin. There is no public registration portal. Permissions are checked in the service/command layer, not granted merely by hiding UI controls. Legacy two-column user rows and unrecognized roles default to `staff` permissions. The CLI shows only authorized menu actions and rejects direct attempts to select unavailable actions.
 
 ### Input Handling
 
@@ -642,10 +704,11 @@ When SQLite is selected, changing the CSV after its one-time import does not cha
 
 ### Known Limitations
 
-- The first administrator is created locally with `sampath-sales-desktop --setup-admin`; protect the machine and data directory because local file access can bypass application controls.
-- Roles are stored in the local selected data store. This is suitable for a local desktop application, not a trusted authorization boundary when users can edit the data files.
-- CSV files are not encrypted. A metadata-only audit log records account changes and maintenance actions; do not treat it as tamper-proof against users with filesystem access.
-- CSV storage is intended for a single active writer. SQLite transactions are preferable when more than one local application instance may write, but the application remains local rather than a hosted multi-user service.
+- The first admin is set up locally on an empty user store (desktop form) or with `sampath-sales --setup-admin` (terminal). Protect the OS account and data directory: a person with filesystem access can alter local files and bypass application-level roles.
+- CSV and SQLite files are not encrypted. Backups contain user password hashes and business data; store them in a restricted location and do not distribute populated test data.
+- `audit.jsonl` is useful operational history, but is a plain local file, is not bundled into application backups, and can be edited/deleted by someone with filesystem permissions.
+- CSV storage is intended for one active writer. SQLite transactions are preferable when more than one local application instance may write, but this remains a local application—not a hosted multi-user service.
+- There is no supported account recovery/reset workflow. Keep at least one active administrator account and protect backups; an admin must sign in to provision accounts.
 
 ---
 
@@ -674,29 +737,29 @@ $env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
 ### Test Files
 
 | File | Tests | Covers |
-|---|---|---|
-| `tests/test_commands.py` | 45 | Branch/product/sale entry, analyses, validation, CSV exports, detail reports, charts |
-| `tests/test_cli.py` | 24 | Login, roles, password hashing, menu, full start-to-finish runs including SQLite persistence |
-| `tests/test_data_loader.py` | 31 | Factory, singleton, CSV loading, chunking, ranking/trends, catalog updates, date and amount validation |
+|---|---:|---|
+| `tests/test_cli.py` | 25 | Authentication, hashing, disabled accounts, role menus, bootstrap path, CLI sessions, and SQLite persistence |
+| `tests/test_commands.py` | 45 | Business entry, analyses, validation, exports, detailed reports, and chart behavior |
+| `tests/test_data_loader.py` | 31 | CSV loading/chunking, factory, streaming, date/amount validation, and large datasets |
+| `tests/test_desktop_cli.py` | 4 | Desktop launcher options and package smoke switch parsing |
+| `tests/test_desktop_service.py` | 25 | Provisioning policy, password changes, last-admin protection, dashboard comparisons, backups/imports, and CSV/SQLite persistence |
+| `tests/test_maintenance.py` | 8 | Audit findings, CSV backup preview/restore, and header/shape validation |
 | `tests/test_reporting.py` | 3 | CSV serialization, spreadsheet-safe text, and overwrite protection |
-| `tests/test_maintenance.py` | 6 | CSV headers, integrity findings, capped issue details, and backup copying |
-| `tests/test_stores.py` | 7 | CSV/SQLite user insertion and uniqueness plus import, persistence, backup, and path safety |
-| `tests/test_desktop_service.py` | 16 | Registration role limits, admin provisioning, password hashing, CRUD permissions, reports, and persistence |
-| `tests/test_desktop_cli.py` | 3 | Desktop launcher storage and database arguments |
+| `tests/test_sample_data_generator.py` | 1 | Generator creates no default login accounts |
+| `tests/test_stores.py` | 7 | CSV/SQLite uniqueness, import, persistence, backup, and path safety |
+| **Total** | **149** |
 
 ### Test Coverage Areas
 
-- Login success, failure, lock-out and the header-row regression.
-- Password hashing, salting and malformed hashes.
-- Adding branches and sales, including every invalid-input case.
-- Branch, product, weekly, total, all-branches, and detailed ranking/trend reports.
-- Month filtering, inclusive date boundaries, and unknown branch or product handling.
-- Skipped malformed rows and legacy date formats.
-- Persistence across sessions.
-- Chart functions (drawn on the non-interactive `Agg` backend, and checked to run only when enabled).
-- Factory extensibility and singleton behaviour.
-- Data audits for malformed rows, duplicate keys, and unknown references; backup integrity.
-- Streaming over 100,000 rows.
+- Login success/failure/three-attempt behavior, first-admin bootstrap, role limits, disabled-account rejection, and password-hash validation.
+- Password rotation, account enable/disable/role changes, and protection of the final active admin in both CSV and SQLite stores.
+- Branch/product/sale validation, date-range analyses, rankings/trends, and role-appropriate CLI menus.
+- CSV reporting, spreadsheet-safe export values, and overwrite protection.
+- CSV/SQLite seeding, transaction persistence, uniqueness, backup/restore, and validated CSV imports.
+- Data audits for malformed rows, duplicate keys, invalid accounts, and unknown sales references.
+- Dashboard period comparisons and fixed-date analysis logic.
+- Chart functions (drawn on the non-interactive `Agg` backend) and streaming over 100,000 rows.
+- Factory extensibility and singleton behavior.
 
 Tests run against temporary folders with scripted input and a fixed date, so they never touch your real data, need no display, and give the same result every day.
 
@@ -709,34 +772,19 @@ The test files and coverage areas above document the current test plan and regre
 | Document | Contents |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Layers, data structures, large-file strategy, how to extend |
+| [docs/WINDOWS_RELEASE_CHECKLIST.md](docs/WINDOWS_RELEASE_CHECKLIST.md) | Clean-install, first-run, backup/restore, update, and data-retention release checks |
 | [docs/CLEANUP_NOTES.md](docs/CLEANUP_NOTES.md) | History: what each original file became and which bugs were fixed |
 | [examples/clean_code/](examples/clean_code/README.md) | Runnable before/after clean-code examples |
 
 ---
 
-## 🚧 Development Roadmap
+## 🚧 Project Status
 
-| Milestone | Status |
-|---|---|
-| Branch, product, weekly, total and all-branches analyses | Completed |
-| Add branch and add sale with validation | Completed |
-| Salted password hashing and login | Completed |
-| Streaming and chunked CSV loading | Completed |
-| Factory, Singleton and Command patterns | Completed |
-| Automated test suite (135 tests) | Completed |
-| Sample and large-dataset generator | Completed |
-| GitHub Actions CI | Completed |
-| Add and update product catalog through the menu | Completed |
-| Add-user menu option | Idea |
-| Export filtered summaries to CSV | Completed |
-| Inclusive date-range filters for sales analyses | Completed |
-| Role-based access for admin, manager, and read-only staff | Completed |
-| Product revenue rankings, sales trends, and branch comparisons | Completed |
-| CSV data audits and timestamped backups | Completed |
-| Optional SQLite storage backend behind the row-store interface | Completed |
-| PySide6 desktop GUI with in-process service layer | In progress |
+The repository currently includes the CLI, PySide6 desktop application, CSV and SQLite stores, role-based provisioning, reporting, data-maintenance tools, and the Windows portable build workflow. The repository's headless suite contains 149 pytest tests; CI runs it on Python 3.10–3.13 and builds/smoke-tests the Windows onedir app.
 
-"Idea" items are possible next steps and have not been started.
+The Windows workflow verifies that the packaged app builds and that GUI modules can import in the packaged environment. It does **not** automate first-run dialog interactions or a full user-profile update/retention test; release owners should complete the manual procedure in [`docs/WINDOWS_RELEASE_CHECKLIST.md`](docs/WINDOWS_RELEASE_CHECKLIST.md).
+
+User provisioning is available in the desktop account page and through the one-time empty-store CLI bootstrap; there is intentionally no public/self-registration flow and no general CLI user-management menu.
 
 ---
 
