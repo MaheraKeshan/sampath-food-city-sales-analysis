@@ -2,10 +2,11 @@
 
 ## Layers
 
-1. **Interface** (`cli.py`): login, menu, argument parsing. Contains no business logic.
-2. **Commands** (`commands.py`): one class per menu action. Each reads input through the injected `AppContext`, calls the analysis layer, prints results and optionally draws a chart.
-3. **Analysis** (`analysis.py`): pure functions that take an iterable of `Sale` objects and return summaries for branches, products, weekly and total sales, product revenue rankings, day/month trends, and branch totals. No printing, plotting or file access, so they are straightforward to unit-test.
-4. **Data access and maintenance** (`stores.py`, `data_loader.py`, `storage.py`, `maintenance.py`): a `RowStore` abstraction with CSV (default) and optional SQLite backends, streamed reads, row writes, structural/reference audits, and backend-appropriate timestamped backups.
+1. **Interfaces** (`cli.py`, `desktop.py`, `desktop_ui.py`): the existing terminal app and the optional PySide6 Qt Widgets desktop app. Widgets contain presentation and event wiring, not sales calculations.
+2. **Application services** (`desktop_service.py`): in-process use cases for authentication, role checks, validation, data entry, reports, audits, and backups. Both the desktop UI and tests call this service layer directly.
+3. **Terminal commands** (`commands.py`): one class per terminal menu action, using the injected `AppContext` and shared analysis/storage modules.
+4. **Analysis** (`analysis.py`): pure functions that take an iterable of `Sale` objects and return summaries for branches, products, weekly and total sales, product revenue rankings, day/month trends, and branch totals. No printing, plotting or file access, so they are straightforward to unit-test.
+5. **Data access and maintenance** (`stores.py`, `data_loader.py`, `storage.py`, `maintenance.py`): a `RowStore` abstraction with CSV (default) and optional SQLite backends, streamed reads, row writes, structural/reference audits, and backend-appropriate timestamped backups.
 
 ## Design patterns
 
@@ -16,7 +17,7 @@
 Each menu entry builds a `Command` and calls `execute()`. The menu is a dictionary (`cli.MENU`), so adding a feature does not require editing the menu loop (open/closed).
 
 ### Dependency injection: `AppContext`
-Commands receive their file paths, selected `RowStore`, `input` function, `print` function, clock and plotting switch from one `AppContext`. CSV remains the default; the CLI can opt into SQLite. In SQLite mode, CSV sources are imported once when the database is first initialized, and SQLite online backup creates consistent database copies. In tests, input/output are scripted and the date is fixed, allowing end-to-end tests without patching built-ins.
+Terminal commands receive their file paths, selected `RowStore`, `input` function, `print` function, clock and plotting switch from one `AppContext`. Desktop widgets call `DesktopService`, which exposes direct in-process methods over the same analysis, auth, and store layers. The PySide6 UI uses Qt Widgets, signals/slots, and Qt's item models; there is no HTTP API. CSV remains the default, while the CLI and desktop launcher can opt into SQLite. SQLite mode imports CSV sources once and uses online backup for consistent database copies.
 
 ## Data structures and large files
 
@@ -29,7 +30,8 @@ Commands receive their file paths, selected `RowStore`, `input` function, `print
 
 | Level | Tool | Examples |
 |-------|------|----------|
-| Unit | `pytest` | analysis functions, loaders, factory, password hashing |
+| Unit | `pytest` | analysis functions, loaders, factory, service validation and permissions |
+| GUI smoke | `pytest` with an offscreen Qt platform | widget construction and navigation when Qt runtime libraries are available |
 | Integration | `pytest` with temporary CSV files | commands reading and writing real files |
 | End to end | `pytest` driving `cli.main()` with scripted input | login, menu, add data, analyse, log out |
 | Regression | `pytest` | one test per fixed bug (see CLEANUP_NOTES.md) |
@@ -39,7 +41,7 @@ Run `pytest` from the project root. The charts are tested by replacing the plot 
 
 ## Extending the system
 
-- **New analysis**: add a pure function to `analysis.py`, a `Command` subclass to `commands.py`, and one entry in `cli.MENU`.
+- **New analysis**: add a pure function to `analysis.py`, expose it from `DesktopService` if the GUI needs it, and add a terminal `Command` or a desktop report view as appropriate.
 - **New storage backend**: implement the `RowStore` protocol in `stores.py`, then expose it as an explicit CLI choice.
 - **New read-only file format**: subclass `DataLoader`, implement `iter_rows()`, register it with the factory.
 - **New product management screen**: add a `Command` modelled on `AddBranchCommand`.
