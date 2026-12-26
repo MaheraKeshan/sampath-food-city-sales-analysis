@@ -136,23 +136,24 @@ def test_hash_password_rejects_iterations_outside_policy(iterations):
 
 
 def test_tc11_menu_lists_all_options(make_session):
-    session = make_session(["11"])
+    session = make_session(["12"])
     cli.run_menu(session.context)
 
-    for number in range(1, 11):
+    for number in range(1, 12):
         assert any(line.startswith(f"{number}. ") for line in session.output)
-    assert any(line.startswith("11. Log out") for line in session.output)
+    assert any(line.startswith("11. Detailed Sales Reports") for line in session.output)
+    assert any(line.startswith("12. Log out") for line in session.output)
 
 
 def test_logout_option_ends_menu_cleanly(make_session):
     """Logout remains available after adding menu actions."""
-    session = make_session(["11"])
+    session = make_session(["12"])
     cli.run_menu(session.context)
     assert "Logged out." in session.output
 
 
 def test_invalid_menu_choice_is_reported_and_menu_continues(make_session):
-    session = make_session(["99", "", "x", "11"])
+    session = make_session(["99", "", "x", "12"])
     cli.run_menu(session.context)
     assert session.text.count("Invalid choice") == 3
 
@@ -166,12 +167,14 @@ def test_role_menus_and_staff_write_access_are_restricted(make_session, paths):
     assert "8" in cli.menu_for_role("staff")  # report export is read-only to source data
     assert "9" not in cli.menu_for_role("manager")
     assert "10" not in cli.menu_for_role("manager")
+    assert "11" in cli.menu_for_role("manager")
     assert "9" not in cli.menu_for_role("staff")
     assert "10" not in cli.menu_for_role("staff")
+    assert "11" in cli.menu_for_role("staff")
 
     branches_before = paths.branches.read_text(encoding="utf-8")
     products_before = paths.products.read_text(encoding="utf-8")
-    session = make_session(["1", "9", "10", "11"])
+    session = make_session(["1", "9", "10", "12"])
     session.context.user_role = "staff"
     cli.run_menu(session.context)
 
@@ -190,7 +193,7 @@ def test_menu_drives_branch_product_and_sale_creation(make_session, paths):
             "9", "P006", "Yogurt",
             "10", "P006", "Fresh Yogurt",
             "2", "B002", "P006", "500",
-            "11",
+            "12",
         ]
     )
     cli.run_menu(session.context)
@@ -208,7 +211,7 @@ def test_menu_runs_parameterised_analysis(make_session, add_sales):
         [
             "3", "B001", "2024-12-01", "2024-12-02",
             "4", "P001", "2024-12-01", "2024-12-02",
-            "6", "2024-12-01", "2024-12-02", "11",
+            "6", "2024-12-01", "2024-12-02", "12",
         ]
     )
     cli.run_menu(session.context)
@@ -238,7 +241,7 @@ def test_main_end_to_end(tmp_path, monkeypatch, capsys):
         USER_HEADERS,
         [["admin", hash_password("pw", iterations=1000), "admin"]],
     )
-    inputs = iter(["admin", "6", "", "", "11"])
+    inputs = iter(["admin", "6", "", "", "12"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "pw")
 

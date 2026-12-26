@@ -188,6 +188,47 @@ def test_month_and_date_range_cannot_be_combined():
         analysis.branch_totals([], month="2024-12", start_date="2024-12-01")
 
 
+def test_branch_product_sales_ranks_revenue_within_inclusive_dates():
+    sales = [
+        sale(branch="B1", product="P1", amount=100, day=date(2024, 12, 1)),
+        sale(branch="B1", product="P2", amount=300, day=date(2024, 12, 2)),
+        sale(branch="B1", product="P2", amount=50, day=date(2024, 12, 3)),
+        sale(branch="B2", product="P3", amount=900, day=date(2024, 12, 2)),
+        sale(branch="B1", product="P4", amount=500, day=date(2024, 12, 4)),
+    ]
+
+    ranked = analysis.branch_product_sales(
+        sales, "B1", "2024-12-01", "2024-12-03"
+    )
+
+    assert [(item.product_id, item.transactions, item.total) for item in ranked] == [
+        ("P2", 2, 350),
+        ("P1", 1, 100),
+    ]
+    assert ranked[0].average == 175
+
+
+def test_sales_trend_groups_by_day_or_month_and_rejects_invalid_granularity():
+    sales = [
+        sale(amount=10, day=date(2024, 12, 1)),
+        sale(amount=20, day=date(2024, 12, 1)),
+        sale(amount=30, day=date(2025, 1, 1)),
+    ]
+
+    daily = analysis.sales_trend(sales, "day", "2024-12-01", "2024-12-31")
+    monthly = analysis.sales_trend(sales, "month")
+
+    assert [(item.period, item.transactions, item.total) for item in daily] == [
+        ("2024-12-01", 2, 30)
+    ]
+    assert [(item.period, item.total) for item in monthly] == [
+        ("2024-12", 30),
+        ("2025-01", 30),
+    ]
+    with pytest.raises(ValueError, match="day.*month"):
+        analysis.sales_trend(sales, "week")
+
+
 @pytest.mark.parametrize(
     "amount", ["0", "-1", "nan", "inf", "-inf", "1e999", "not-a-number"]
 )

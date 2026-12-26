@@ -416,3 +416,97 @@ class ExportReportCommand(Command):
                 for branch_id, total in totals.items()
             ],
         )
+
+
+class DetailedSalesReportsCommand(Command):
+    """Interactive drill-downs: product ranking, trends, and branch comparisons."""
+
+    def execute(self) -> None:
+        ctx = self.context
+        ctx.say("\n===== Detailed Sales Reports =====")
+        ctx.say("1. Product revenue by branch")
+        ctx.say("2. Network sales trend")
+        ctx.say("3. Branch comparison")
+        report_type = ctx.ask("Choose report type (1-3): ")
+        if report_type not in {"1", "2", "3"}:
+            ctx.say("Invalid report type.")
+            return
+
+        branch_id = None
+        granularity = None
+        if report_type == "1":
+            branch_id = ctx.ask("Enter Branch ID: ")
+        elif report_type == "2":
+            granularity = ctx.ask("Group trend by day or month: ").lower()
+        start_text = ctx.ask("Enter start date YYYY-MM-DD (blank for no lower bound): ")
+        end_text = ctx.ask("Enter end date YYYY-MM-DD (blank for no upper bound): ")
+
+        try:
+            start, end = analysis.validate_date_range(start_text or None, end_text or None)
+            if report_type == "1":
+                self._product_ranking(branch_id, start, end)
+            elif report_type == "2":
+                self._sales_trend(granularity, start, end)
+            else:
+                self._branch_comparison(start, end)
+        except ValueError as error:
+            ctx.say(str(error))
+
+    def _product_ranking(self, branch_id, start, end) -> None:
+        ctx = self.context
+        products = {
+            row[0]: row[1]
+            for row in ctx.rows(ctx.paths.products)
+            if len(row) >= 2
+        }
+        summaries = analysis.branch_product_sales(
+            ctx.sales(), branch_id, start, end
+        )
+        period = _period_label(None, start, end)
+        ctx.say(f"\n===== Product Revenue: Branch {branch_id} ({period}) =====")
+        if not summaries:
+            ctx.say("No product sales found for this branch and date range.")
+            return
+        for rank, summary in enumerate(summaries, start=1):
+            name = products.get(summary.product_id, "Unknown product")
+            ctx.say(
+                f"{rank}. {summary.product_id} - {name}: "
+                f"{format_lkr(summary.total)} revenue, {summary.transactions} sales, "
+                f"{format_lkr(summary.average)} average"
+            )
+
+    def _sales_trend(self, granularity, start, end) -> None:
+        ctx = self.context
+        summaries = analysis.sales_trend(
+            ctx.sales(), granularity, start, end
+        )
+        period = _period_label(None, start, end)
+        ctx.say(f"\n===== {granularity.title()} Sales Trend ({period}) =====")
+        if not summaries:
+            ctx.say("No sales found for this date range.")
+            return
+        for summary in summaries:
+            ctx.say(
+                f"{summary.period}: {format_lkr(summary.total)} across "
+                f"{summary.transactions} sales"
+            )
+
+    def _branch_comparison(self, start, end) -> None:
+        ctx = self.context
+        branches = {
+            row[0]: row[1]
+            for row in ctx.rows(ctx.paths.branches)
+            if len(row) >= 2
+        }
+        totals = analysis.branch_totals(
+            ctx.sales(), branches.keys(), start_date=start, end_date=end
+        )
+        period = _period_label(None, start, end)
+        ctx.say(f"\n===== Branch Comparison ({period}) =====")
+        if not totals:
+            ctx.say("No branches or sales found.")
+            return
+        ranked = sorted(totals.items(), key=lambda item: (-item[1], item[0]))
+        for rank, (branch_id, total) in enumerate(ranked, start=1):
+            name = branches.get(branch_id, "Unknown branch")
+            ctx.say(f"{rank}. {branch_id} - {name}: {format_lkr(total)}")

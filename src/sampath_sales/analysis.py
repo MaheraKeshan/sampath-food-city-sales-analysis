@@ -181,6 +181,24 @@ class TotalSummary:
     end_date: Optional[date] = None
 
 
+@dataclass(frozen=True)
+class ProductSalesSummary:
+    product_id: str
+    transactions: int
+    total: float
+
+    @property
+    def average(self) -> float:
+        return self.total / self.transactions if self.transactions else 0.0
+
+
+@dataclass(frozen=True)
+class SalesTrendSummary:
+    period: str
+    transactions: int
+    total: float
+
+
 # ----------------------------------------------------------------------- analyses
 
 
@@ -246,6 +264,48 @@ def total_summary(
             count += 1
             total += sale.amount
     return TotalSummary(count, total, start, end)
+
+
+def branch_product_sales(
+    sales: Iterable[Sale],
+    branch_id: str,
+    start_date: Optional[str | date] = None,
+    end_date: Optional[str | date] = None,
+) -> List[ProductSalesSummary]:
+    """Rank products sold by a branch by total sales value, highest first."""
+    start, end = validate_date_range(start_date, end_date)
+    aggregates: Dict[str, List[float]] = defaultdict(lambda: [0, 0.0])
+    for sale in sales:
+        if sale.branch_id == branch_id and _in_date_range(sale, start, end):
+            aggregates[sale.product_id][0] += 1
+            aggregates[sale.product_id][1] += sale.amount
+    summaries = [
+        ProductSalesSummary(product_id, int(values[0]), values[1])
+        for product_id, values in aggregates.items()
+    ]
+    return sorted(summaries, key=lambda item: (-item.total, -item.transactions, item.product_id))
+
+
+def sales_trend(
+    sales: Iterable[Sale],
+    granularity: str = "month",
+    start_date: Optional[str | date] = None,
+    end_date: Optional[str | date] = None,
+) -> List[SalesTrendSummary]:
+    """Aggregate transaction count and value by day or month in an inclusive range."""
+    if granularity not in {"day", "month"}:
+        raise ValueError("Granularity must be 'day' or 'month'.")
+    start, end = validate_date_range(start_date, end_date)
+    aggregates: Dict[str, List[float]] = defaultdict(lambda: [0, 0.0])
+    for sale in sales:
+        if _in_date_range(sale, start, end):
+            period = sale.date.isoformat() if granularity == "day" else sale.date.strftime("%Y-%m")
+            aggregates[period][0] += 1
+            aggregates[period][1] += sale.amount
+    return [
+        SalesTrendSummary(period, int(values[0]), values[1])
+        for period, values in sorted(aggregates.items())
+    ]
 
 
 def branch_totals(

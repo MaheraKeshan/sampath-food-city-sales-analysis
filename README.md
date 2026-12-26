@@ -65,6 +65,7 @@ I built it as a personal project to practise object-oriented design and testing 
 - **Weekly analysis:** network sales for the current Monday-to-Sunday week, with total, average per day and average per sale.
 - **Total sales:** number and combined value of sales over an optional date range.
 - **All branches:** per-branch totals over an inclusive date range, including branches with no sales, with a bar chart.
+- **Detailed reports:** rank products by revenue within a branch, view daily/monthly network trends, and compare branches by sales total.
 - Leave either date bound blank for an open-ended range; leave both blank to include all dates.
 - Export branch, product, network-total, or all-branch summaries to a new CSV file.
 
@@ -94,7 +95,7 @@ I built it as a personal project to practise object-oriented design and testing 
 
 - Layered, modular package under `src/`.
 - Dependency injection for easy testing.
-- 99 automated tests with pytest.
+- 102 automated tests with pytest.
 - GitHub Actions workflow running the tests on Python 3.10 to 3.13.
 
 ---
@@ -370,7 +371,8 @@ After logging in, users see only the menu actions allowed for their role. The fu
 8. Export a Sales Report to CSV
 9. Add a New Product
 10. Update a Product
-11. Log out
+11. Detailed Sales Reports
+12. Log out
 ```
 
 Close a chart window to return to the menu.
@@ -389,14 +391,15 @@ Close a chart window to return to the menu.
 | 8 Export report | Report type, optional ID, start date, end date, new CSV path | Writes a summary without overwriting existing files | None |
 | 9 Add a New Product | Product ID, product name | Confirmation | None |
 | 10 Update a Product | Product ID, new product name | Confirmation | None |
-| 11 Log out | None | Ends the session | None |
+| 11 Detailed reports | Report type, relevant ID/granularity, date range | Ranked product sales, daily/monthly trends, or branch comparison | None |
+| 12 Log out | None | Ends the session | None |
 
 ### Example: Branch Analysis
 
 Date filters are inclusive. Leave either bound blank for an open-ended range, or leave both blank for all dates.
 
 ```text
-Enter your choice (1-11): 3
+Enter your choice (1-12): 3
 Enter Branch ID: B001
 Enter start date YYYY-MM-DD (blank for no lower bound): 2024-12-01
 Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
@@ -419,7 +422,7 @@ Median Price: 14,467.83 LKR
 ### Example: Export a Network Total CSV
 
 ```text
-Enter your choice (1-11): 8
+Enter your choice (1-12): 8
 ===== Export Sales Report =====
 1. One branch summary
 2. One product summary
@@ -433,6 +436,24 @@ Report exported to reports/december-total.csv
 ```
 
 Exports create a new CSV file and refuse to overwrite an existing file.
+
+### Example: Product Revenue Ranking
+
+```text
+Enter your choice (1-12): 11
+===== Detailed Sales Reports =====
+1. Product revenue by branch
+2. Network sales trend
+3. Branch comparison
+Choose report type (1-3): 1
+Enter Branch ID: B001
+Enter start date YYYY-MM-DD (blank for no lower bound): 2024-12-01
+Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
+
+===== Product Revenue: Branch B001 (2024-12-01 to 2024-12-31) =====
+1. P001 - Rice: 30,000.00 LKR revenue, 4 sales, 7,500.00 LKR average
+2. P005 - Tea: 20,000.00 LKR revenue, 3 sales, 6,666.67 LKR average
+```
 
 ### Example: Weekly Analysis
 
@@ -581,9 +602,9 @@ $env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
 
 | File | Tests | Covers |
 |---|---|---|
-| `tests/test_commands.py` | 44 | Branch/product/sale entry, analyses, validation, CSV exports, malformed rows, charts |
+| `tests/test_commands.py` | 45 | Branch/product/sale entry, analyses, validation, CSV exports, detail reports, charts |
 | `tests/test_cli.py` | 23 | Login, roles, password hashing, menu, full start-to-finish runs |
-| `tests/test_data_loader.py` | 29 | Factory, singleton, CSV loading, chunking, analysis, catalog updates, date and amount validation |
+| `tests/test_data_loader.py` | 31 | Factory, singleton, CSV loading, chunking, ranking/trends, catalog updates, date and amount validation |
 | `tests/test_reporting.py` | 3 | CSV serialization, spreadsheet-safe text, and overwrite protection |
 
 ### Test Coverage Areas
@@ -591,8 +612,8 @@ $env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
 - Login success, failure, lock-out and the header-row regression.
 - Password hashing, salting and malformed hashes.
 - Adding branches and sales, including every invalid-input case.
-- Branch, product, weekly, total and all-branches analyses, with boundary dates.
-- Month filtering and unknown branch or product handling.
+- Branch, product, weekly, total, all-branches, and detailed ranking/trend reports.
+- Month filtering, inclusive date boundaries, and unknown branch or product handling.
 - Skipped malformed rows and legacy date formats.
 - Persistence across sessions.
 - Chart functions (drawn on the non-interactive `Agg` backend, and checked to run only when enabled).
@@ -624,7 +645,7 @@ The test files and coverage areas above document the current test plan and regre
 | Salted password hashing and login | Completed |
 | Streaming and chunked CSV loading | Completed |
 | Factory, Singleton and Command patterns | Completed |
-| Automated test suite (99 tests) | Completed |
+| Automated test suite (102 tests) | Completed |
 | Sample and large-dataset generator | Completed |
 | GitHub Actions CI | Completed |
 | Add and update product catalog through the menu | Completed |
@@ -632,6 +653,7 @@ The test files and coverage areas above document the current test plan and regre
 | Export filtered summaries to CSV | Completed |
 | Inclusive date-range filters for sales analyses | Completed |
 | Role-based access for admin, manager, and read-only staff | Completed |
+| Product revenue rankings, sales trends, and branch comparisons | Completed |
 | Database backend (SQLite or PostgreSQL) behind the existing loader interface | Idea |
 
 "Idea" items are possible next steps and have not been started.

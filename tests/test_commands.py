@@ -12,6 +12,7 @@ from sampath_sales.commands import (
     AddProductCommand,
     AddSaleCommand,
     AllBranchesMonthlySalesAnalysisCommand,
+    DetailedSalesReportsCommand,
     ExportReportCommand,
     MonthlySalesAnalysisCommand,
     PriceAnalysisCommand,
@@ -289,6 +290,40 @@ def test_all_branches_analysis_month_filter(make_session, add_sales):
     AllBranchesMonthlySalesAnalysisCommand(session.context, "2024-12").execute()
 
     assert "Branch ID: B001, Total Sales: 300.00 LKR" in session.output
+
+
+def test_detailed_reports_show_product_ranking_trends_and_branch_comparison(
+    make_session, add_sales
+):
+    add_sales(
+        [
+            ["B001", "P001", "100", "2024-12-01"],
+            ["B001", "P002", "300", "2024-12-01"],
+            ["B002", "P001", "200", "2024-12-02"],
+        ]
+    )
+
+    product_session = make_session(["1", "B001", "2024-12-01", "2024-12-01"])
+    DetailedSalesReportsCommand(product_session.context).execute()
+    product_rows = [
+        line
+        for line in product_session.output
+        if line.startswith(("1.", "2.")) and " - " in line
+    ]
+    assert "P002 - Sugar" in product_rows[0]
+    assert "P001 - Rice" in product_rows[1]
+    assert "300.00 LKR revenue" in product_session.text
+
+    trend_session = make_session(["2", "month", "2024-12-01", "2024-12-31"])
+    DetailedSalesReportsCommand(trend_session.context).execute()
+    assert "2024-12: 600.00 LKR across 3 sales" in trend_session.output
+
+    comparison_session = make_session(["3", "2024-12-01", "2024-12-31"])
+    DetailedSalesReportsCommand(comparison_session.context).execute()
+    first_rank = next(i for i, line in enumerate(comparison_session.output) if "B001" in line)
+    second_rank = next(i for i, line in enumerate(comparison_session.output) if "B002" in line)
+    assert first_rank < second_rank
+    assert "B001 - Main Branch: 400.00 LKR" in comparison_session.output[first_rank]
 
 
 def test_export_report_writes_filtered_total_csv_without_overwriting(
