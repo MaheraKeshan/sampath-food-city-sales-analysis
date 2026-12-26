@@ -8,7 +8,7 @@ from pathlib import Path
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QDate, Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -200,18 +200,49 @@ class DashboardPage(QWidget):
         self.content_layout.setContentsMargins(28, 24, 28, 26)
         self.refresh()
 
-    def refresh(self):
+    def refresh(self, start: date | None = None, end: date | None = None):
+        if start is None and hasattr(self, "start_date"):
+            start = self.start_date.date().toPython()
+        if end is None and hasattr(self, "end_date"):
+            end = self.end_date.date().toPython()
+        start = start or date.today().replace(day=1)
+        end = end or date.today()
         while self.content_layout.count():
             item = self.content_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
         for widget in page_heading("Dashboard", f"Good to see you, {self.user} · {self.role.title()} access"):
             self.content_layout.addWidget(widget)
-        metrics = self.service.dashboard_metrics()
+        date_controls = QHBoxLayout()
+        date_controls.addWidget(QLabel("From"))
+        self.start_date = QDateEdit()
+        self.start_date.setCalendarPopup(True)
+        self.start_date.setDate(QDate(start.year, start.month, start.day))
+        date_controls.addWidget(self.start_date)
+        date_controls.addWidget(QLabel("Through"))
+        self.end_date = QDateEdit()
+        self.end_date.setCalendarPopup(True)
+        self.end_date.setDate(QDate(end.year, end.month, end.day))
+        date_controls.addWidget(self.end_date)
+        apply_range = QPushButton("Apply range")
+        apply_range.setObjectName("primary")
+        apply_range.clicked.connect(self.update_range)
+        date_controls.addWidget(apply_range)
+        date_controls.addStretch(1)
+        self.content_layout.addLayout(date_controls)
+        try:
+            metrics = self.service.dashboard_metrics(start, end)
+        except ValueError as error:
+            QMessageBox.warning(self, "Invalid date range", str(error))
+            return
         cards = QHBoxLayout()
         cards.setSpacing(14)
-        cards.addWidget(MetricCard("Sales revenue", money(float(metrics["revenue"])), "All recorded sales"))
-        cards.addWidget(MetricCard("Transactions", f"{metrics['transactions']:,}", "Valid sales records"))
+        cards.addWidget(MetricCard("Sales revenue", money(float(metrics["revenue"])), "Selected date range"))
+        cards.addWidget(MetricCard("Transactions", f"{metrics['transactions']:,}", "Valid sales in range"))
+        cards.addWidget(MetricCard(
+            "vs previous period", f"{float(metrics['change_percent']):+.1f}%",
+            f"Prior revenue {money(float(metrics['comparison_revenue']))}",
+        ))
         cards.addWidget(MetricCard("Branches", str(metrics["branches"]), "In the branch catalog"))
         cards.addWidget(MetricCard("Products", str(metrics["products"]), "In the product catalog"))
         self.content_layout.addLayout(cards)
@@ -238,6 +269,14 @@ class DashboardPage(QWidget):
         )
         self.content_layout.addWidget(self.recent_table, 1)
 
+    def update_range(self):
+        start = self.start_date.date().toPython()
+        end = self.end_date.date().toPython()
+        if end < start:
+            QMessageBox.warning(self, "Invalid date range", "End date must be on or after start date.")
+            return
+        self.refresh(start, end)
+
     def _sale_rows(self):
         branch_names = {row[0]: row[1] for row in self.service.rows(self.service.paths.branches) if len(row) >= 2}
         product_names = {row[0]: row[1] for row in self.service.rows(self.service.paths.products) if len(row) >= 2}
@@ -253,10 +292,11 @@ class DashboardPage(QWidget):
 
 
 class SalesPage(QWidget):
-    def __init__(self, service: DesktopService, role: str):
+    def __init__(self, service: DesktopService, role: str, actor_username: str = ""):
         super().__init__()
         self.service = service
         self.role = role
+        self.actor_username = actor_username
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 24, 28, 26)
         heading = page_heading("Sales", "Browse recorded transactions and enter new sales.")
@@ -265,6 +305,7 @@ class SalesPage(QWidget):
         toolbar = QHBoxLayout()
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search by branch, product, amount, or date")
+        self.search.setAccessibleName("Filter sales by branch, product, amount, or date")
         self.search.textChanged.connect(self.filter_rows)
         toolbar.addWidget(self.search, 1)
         self.add_button = QPushButton("＋  Add sale")
@@ -280,7 +321,15 @@ class SalesPage(QWidget):
         self.table_hint = QLabel("Showing the latest 5,000 valid sales at most; reports analyze the full dataset.")
         self.table_hint.setObjectName("muted")
         layout.addWidget(self.table_hint)
+        self.page_size = QComboBox()
+        self.page_size.addItems(["50", "100", "250"])
+        self.page_size.setCurrentText("100")
+        self.page_size.currentTextChanged.connect(lambda _text: self.filter_rows(self.search.text()))
+        self.current_page = 0
+        self.all_rows = []
+        self.filtered_rows = []
         self.table = QTableView()
+        self.table.setAccessibleName("Sales transaction results")
         self.table.setAlternatingRowColors(True)
         self.table.setSortingEnabled(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -288,32 +337,74 @@ class SalesPage(QWidget):
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         layout.addWidget(self.table, 1)
+        pager = QHBoxLayout()
+        pager.addWidget(QLabel("Rows per page"))
+        pager.addWidget(self.page_size)
+        pager.addStretch(1)
+        self.page_label = QLabel("")
+        self.previous_page = QPushButton("Previous")
+        self.next_page = QPushButton("Next")
+        self.previous_page.setObjectName("secondary")
+        self.next_page.setObjectName("secondary")
+        self.previous_page.clicked.connect(lambda: self.change_page(-1))
+        self.next_page.clicked.connect(lambda: self.change_page(1))
+        pager.addWidget(self.previous_page)
+        pager.addWidget(self.page_label)
+        pager.addWidget(self.next_page)
+        layout.addLayout(pager)
         self.refresh()
 
     def refresh(self):
         branches = {row[0]: row[1] for row in self.service.rows(self.service.paths.branches) if len(row) >= 2}
         products = {row[0]: row[1] for row in self.service.rows(self.service.paths.products) if len(row) >= 2}
-        rows = [[sale.branch_id, branches.get(sale.branch_id, "Unknown"), sale.product_id,
-                 products.get(sale.product_id, "Unknown"), sale.amount, sale.date.isoformat()]
-                for sale in reversed(self.service.recent_sales(5000))]
-        self.table.setModel(build_model(["Branch ID", "Branch", "Product ID", "Product", "Amount", "Date"], rows))
+        self.all_rows = [[sale.branch_id, branches.get(sale.branch_id, "Unknown"), sale.product_id,
+                          products.get(sale.product_id, "Unknown"), sale.amount, sale.date.isoformat()]
+                         for sale in reversed(self.service.recent_sales(5000))]
+        self.current_page = 0
+        self.filter_rows(self.search.text())
+
+    def filter_rows(self, text: str):
+        needle = text.strip().casefold()
+        self.filtered_rows = [
+            row for row in self.all_rows
+            if not needle or any(needle in str(value).casefold() for value in row)
+        ]
+        if not self.filtered_rows:
+            self.table_hint.setText(
+                "No sales match this search." if needle else "No valid sales are available yet."
+            )
+        else:
+            self.table_hint.setText(
+                "Showing the latest 5,000 valid sales at most; reports analyze the full dataset."
+            )
+        page_count = max(1, (len(self.filtered_rows) + int(self.page_size.currentText()) - 1)
+                         // int(self.page_size.currentText()))
+        self.current_page = min(self.current_page, page_count - 1)
+        self.render_page()
+
+    def render_page(self):
+        size = int(self.page_size.currentText())
+        start = self.current_page * size
+        self.table.setSortingEnabled(False)
+        self.table.setModel(build_model(
+            ["Branch ID", "Branch", "Product ID", "Product", "Amount", "Date"],
+            self.filtered_rows[start:start + size],
+        ))
         self.table.setAlternatingRowColors(True)
-        self.table.setSortingEnabled(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.filter_rows(self.search.text())
+        page_count = max(1, (len(self.filtered_rows) + size - 1) // size)
+        self.page_label.setText(
+            f"Page {self.current_page + 1} of {page_count} · {len(self.filtered_rows):,} rows"
+        )
+        self.previous_page.setEnabled(self.current_page > 0)
+        self.next_page.setEnabled(self.current_page + 1 < page_count)
 
-    def filter_rows(self, text: str):
-        model = self.table.model()
-        needle = text.strip().lower()
-        for row in range(model.rowCount()):
-            visible = not needle or any(
-                needle in model.index(row, col).data().lower()
-                for col in range(model.columnCount())
-            )
-            self.table.setRowHidden(row, not visible)
+    def change_page(self, delta: int):
+        self.current_page = max(0, self.current_page + delta)
+        self.render_page()
 
     def add_sale(self):
         branches = [row for row in self.service.rows(self.service.paths.branches) if len(row) >= 2]
@@ -344,7 +435,10 @@ class SalesPage(QWidget):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         try:
-            self.service.add_sale(self.role, branch.currentData(), product.currentData(), amount.text())
+            self.service.add_sale(
+                self.role, branch.currentData(), product.currentData(), amount.text(),
+                self.actor_username,
+            )
         except (ValueError, PermissionError, OSError, sqlite3.Error) as error:
             QMessageBox.warning(self, "Sale not saved", str(error))
             return
@@ -353,10 +447,11 @@ class SalesPage(QWidget):
 
 
 class CatalogPage(QWidget):
-    def __init__(self, service: DesktopService, role: str):
+    def __init__(self, service: DesktopService, role: str, actor_username: str = ""):
         super().__init__()
         self.service = service
         self.role = role
+        self.actor_username = actor_username
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 24, 28, 26)
         for widget in page_heading("Catalogs", "Branches and products used for sales entry and reporting."):
@@ -414,7 +509,9 @@ class CatalogPage(QWidget):
         form.addRow(buttons)
         if dialog.exec() == QDialog.DialogCode.Accepted:
             try:
-                self.service.add_branch(self.role, branch_id.text(), name.text(), location.text())
+                self.service.add_branch(
+                self.role, branch_id.text(), name.text(), location.text(), self.actor_username
+            )
             except (ValueError, PermissionError, OSError, sqlite3.Error) as error:
                 QMessageBox.warning(self, "Branch not saved", str(error))
                 return
@@ -428,7 +525,7 @@ class CatalogPage(QWidget):
         if not accepted:
             return
         try:
-            self.service.add_product(self.role, product_id, name)
+            self.service.add_product(self.role, product_id, name, self.actor_username)
         except (ValueError, PermissionError, OSError, sqlite3.Error) as error:
             QMessageBox.warning(self, "Product not saved", str(error))
             return
@@ -445,7 +542,7 @@ class CatalogPage(QWidget):
         if not accepted:
             return
         try:
-            self.service.rename_product(self.role, product_id, name)
+            self.service.rename_product(self.role, product_id, name, self.actor_username)
         except (ValueError, PermissionError, OSError, sqlite3.Error) as error:
             QMessageBox.warning(self, "Product not updated", str(error))
             return
@@ -455,9 +552,10 @@ class CatalogPage(QWidget):
 class UserAccountsPage(QWidget):
     """Role-aware account provisioning for managers and administrators."""
 
-    def __init__(self, service: DesktopService, actor_role: str):
+    def __init__(self, service: DesktopService, actor_username: str, actor_role: str):
         super().__init__()
         self.service = service
+        self.actor_username = actor_username
         self.actor_role = actor_role
         subtitle = (
             "Admins can create staff, manager, and admin accounts."
@@ -469,6 +567,7 @@ class UserAccountsPage(QWidget):
         for widget in page_heading("User accounts", subtitle):
             layout.addWidget(widget)
         self.table = QTableView()
+        self.table.setAccessibleName("User accounts and account status")
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -480,6 +579,16 @@ class UserAccountsPage(QWidget):
         create_button.setObjectName("primary")
         create_button.clicked.connect(self.create_account)
         actions.addWidget(create_button)
+        self.status_button = QPushButton("Disable selected account")
+        self.status_button.setObjectName("secondary")
+        self.status_button.setVisible(actor_role == "admin")
+        self.status_button.clicked.connect(self.toggle_selected_account)
+        actions.addWidget(self.status_button)
+        self.role_button = QPushButton("Change selected role")
+        self.role_button.setObjectName("secondary")
+        self.role_button.setVisible(actor_role == "admin")
+        self.role_button.clicked.connect(self.change_selected_role)
+        actions.addWidget(self.role_button)
         actions.addStretch(1)
         refresh_button = QPushButton("Refresh")
         refresh_button.setObjectName("secondary")
@@ -489,14 +598,72 @@ class UserAccountsPage(QWidget):
         self.refresh()
 
     def refresh(self):
-        rows = []
-        for account in self.service.rows(self.service.paths.users):
-            if account:
-                role = account[2].strip().lower() if len(account) > 2 else "staff"
-                if role not in {"admin", "manager", "staff"}:
-                    role = "staff"
-                rows.append([account[0], role])
-        self.table.setModel(build_model(["Username", "Role"], rows))
+        self.table.setModel(
+            build_model(["Username", "Role", "Status"], self.service.account_rows())
+        )
+        self.table.selectionModel().selectionChanged.connect(self.update_status_button)
+        self.status_button.setText("Disable selected account")
+
+    def update_status_button(self, *_args):
+        selected = self.table.selectionModel().selectedRows()
+        if not selected:
+            self.status_button.setText("Disable selected account")
+            return
+        status = self.table.model().index(selected[0].row(), 2).data()
+        self.status_button.setText(
+            "Enable selected account" if status == "Disabled" else "Disable selected account"
+        )
+
+    def toggle_selected_account(self):
+        selected = self.table.selectionModel().selectedRows()
+        if not selected:
+            QMessageBox.information(self, "Select an account", "Choose a user row first.")
+            return
+        row_index = selected[0].row()
+        model = self.table.model()
+        target = model.index(row_index, 0).data()
+        status = model.index(row_index, 2).data()
+        enabling = status == "Disabled"
+        action = "enable" if enabling else "disable"
+        if QMessageBox.question(
+            self,
+            f"{action.title()} account?",
+            f"Are you sure you want to {action} {target}?",
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.service.set_account_enabled(
+                self.actor_role, self.actor_username, target, enabling
+            )
+        except (ValueError, PermissionError, OSError, sqlite3.Error) as error:
+            QMessageBox.warning(self, "Account status unchanged", str(error))
+            return
+        self.refresh()
+
+    def change_selected_role(self):
+        selected = self.table.selectionModel().selectedRows()
+        if not selected:
+            QMessageBox.information(self, "Select an account", "Choose a user row first.")
+            return
+        model = self.table.model()
+        index = selected[0].row()
+        target = model.index(index, 0).data()
+        current = model.index(index, 1).data()
+        roles = ["admin", "manager", "staff"]
+        role, accepted = QInputDialog.getItem(
+            self, "Change account role", f"Role for {target}", roles,
+            roles.index(current) if current in roles else 0, False,
+        )
+        if not accepted:
+            return
+        try:
+            self.service.set_account_role(
+                self.actor_role, self.actor_username, target, role
+            )
+        except (ValueError, PermissionError, OSError, sqlite3.Error) as error:
+            QMessageBox.warning(self, "Role unchanged", str(error))
+            return
+        self.refresh()
 
     def create_account(self):
         dialog = QDialog(self)
@@ -532,7 +699,8 @@ class UserAccountsPage(QWidget):
                 return
             try:
                 self.service.create_user(
-                    self.actor_role, username.text(), password.text(), role.currentText()
+                    self.actor_role, username.text(), password.text(), role.currentText(),
+                    actor_username=self.actor_username,
                 )
             except (ValueError, PermissionError, OSError, sqlite3.Error) as error:
                 error_label.setText(str(error))
@@ -575,10 +743,12 @@ class ReportPage(QWidget):
         self.use_dates = QCheckBox("Use date range")
         self.start = QDateEdit()
         self.start.setCalendarPopup(True)
-        self.start.setDate(date.today().replace(day=1))
+        month_start = date.today().replace(day=1)
+        self.start.setDate(QDate(month_start.year, month_start.month, month_start.day))
         self.end = QDateEdit()
         self.end.setCalendarPopup(True)
-        self.end.setDate(date.today())
+        today = date.today()
+        self.end.setDate(QDate(today.year, today.month, today.day))
         self.start.setEnabled(False)
         self.end.setEnabled(False)
         self.use_dates.toggled.connect(self.start.setEnabled)
@@ -600,6 +770,7 @@ class ReportPage(QWidget):
         layout.addWidget(self.summary)
         body = QHBoxLayout()
         self.table = QTableView()
+        self.table.setAccessibleName("Sales report results")
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -674,13 +845,14 @@ class ReportPage(QWidget):
 
 
 class MaintenancePage(QWidget):
-    def __init__(self, service: DesktopService, role: str):
+    def __init__(self, service: DesktopService, role: str, actor_username: str = ""):
         super().__init__()
         self.service = service
         self.role = role
+        self.actor_username = actor_username
         layout = QVBoxLayout(self)
         layout.setContentsMargins(28, 24, 28, 26)
-        for widget in page_heading("Data maintenance", "Review data quality and create a restorable backup."):
+        for widget in page_heading("Data maintenance", "Audit, back up, validate, and restore application data."):
             layout.addWidget(widget)
         actions = QHBoxLayout()
         audit_button = QPushButton("Run data audit")
@@ -689,8 +861,12 @@ class MaintenancePage(QWidget):
         backup_button = QPushButton("Create backup")
         backup_button.setObjectName("secondary")
         backup_button.clicked.connect(self.create_backup)
+        restore_button = QPushButton("Preview import / restore")
+        restore_button.setObjectName("secondary")
+        restore_button.clicked.connect(self.restore_backup)
         actions.addWidget(audit_button)
         actions.addWidget(backup_button)
+        actions.addWidget(restore_button)
         actions.addStretch(1)
         layout.addLayout(actions)
         self.status = QLabel("Run an audit to review catalogs and transactions.")
@@ -703,7 +879,7 @@ class MaintenancePage(QWidget):
 
     def run_audit(self):
         try:
-            report = self.service.audit(self.role)
+            report = self.service.audit(self.role, self.actor_username)
         except (OSError, ValueError, sqlite3.Error) as error:
             QMessageBox.warning(self, "Audit failed", str(error))
             return
@@ -719,11 +895,65 @@ class MaintenancePage(QWidget):
         if not folder:
             return
         try:
-            destination = self.service.backup(self.role, folder)
+            destination = self.service.backup(self.role, folder, self.actor_username)
         except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
             QMessageBox.warning(self, "Backup failed", str(error))
             return
         QMessageBox.information(self, "Backup complete", f"Backup created at:\n{destination}")
+
+    def restore_backup(self):
+        selected = QFileDialog.getExistingDirectory(
+            self, "Choose a backup or CSV import folder", str(Path.cwd() / "backups")
+        )
+        if not selected:
+            return
+        selected_path = Path(selected)
+        is_csv_bundle = selected_path.is_dir() and all(
+            (selected_path / f"{name}.csv").is_file()
+            for name in ("users", "branches", "products", "sales")
+        )
+        action = "CSV import" if self.service.store.backend == "sqlite" and is_csv_bundle else "restore"
+        try:
+            report = self.service.preview_restore(self.role, selected)
+        except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+            QMessageBox.warning(self, "Backup validation failed", str(error))
+            return
+        preview = (
+            f"Scanned {report.rows_scanned:,} records. "
+            f"The source contains {report.issue_count} audit finding(s).\n\n"
+            f"This {action} replaces the current users, catalogs, and sales. Continue?"
+        )
+        findings = "\n".join(
+            f"{issue.file_name}:{issue.row_number} — {issue.message}"
+            for issue in report.issues
+        )
+        if report.details_truncated:
+            findings += "\nAdditional findings are omitted from this preview."
+        answer = QMessageBox(self)
+        answer.setWindowTitle("Review backup before restore")
+        answer.setText(preview)
+        if findings:
+            answer.setDetailedText(findings)
+        answer.setStandardButtons(
+            QMessageBox.StandardButton.Cancel | QMessageBox.StandardButton.Yes
+        )
+        answer.setDefaultButton(QMessageBox.StandardButton.Cancel)
+        if answer.exec() != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.service.restore_backup(self.role, selected, self.actor_username)
+        except (OSError, ValueError, RuntimeError, sqlite3.Error) as error:
+            QMessageBox.critical(self, "Restore failed", str(error))
+            return
+        completion = (
+            "CSV data imported successfully."
+            if action == "CSV import" else "Backup restored successfully."
+        )
+        self.status.setText(f"{completion} Sign out and sign in again to reload account state.")
+        QMessageBox.information(
+            self, "Data operation complete",
+            f"{completion} Sign out and sign in again to reload account state.",
+        )
 
 
 class MainWindow(QMainWindow):
@@ -758,14 +988,14 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.pages: dict[str, QWidget] = {
             "Dashboard": DashboardPage(service, username, role),
-            "Sales": SalesPage(service, role),
+            "Sales": SalesPage(service, role, username),
             "Reports": ReportPage(service),
-            "Catalogs": CatalogPage(service, role),
+            "Catalogs": CatalogPage(service, role, username),
         }
         if role in {"admin", "manager"}:
-            self.pages["Users"] = UserAccountsPage(service, role)
+            self.pages["Users"] = UserAccountsPage(service, username, role)
         if role == "admin":
-            self.pages["Maintenance"] = MaintenancePage(service, role)
+            self.pages["Maintenance"] = MaintenancePage(service, role, username)
         self.nav_buttons: list[QPushButton] = []
         for index, (name, page) in enumerate(self.pages.items()):
             button = QPushButton(name)
@@ -790,6 +1020,10 @@ class MainWindow(QMainWindow):
         marker.setObjectName("eyebrow")
         topbar.addWidget(marker)
         topbar.addStretch(1)
+        password_button = QPushButton("Change password")
+        password_button.setObjectName("secondary")
+        password_button.clicked.connect(self.change_password)
+        topbar.addWidget(password_button)
         self.refresh_button = QPushButton("↻  Refresh workspace")
         self.refresh_button.setObjectName("secondary")
         self.refresh_button.clicked.connect(self.refresh_current)
@@ -817,9 +1051,91 @@ class MainWindow(QMainWindow):
         if callable(refresh):
             refresh()
 
+    def change_password(self):
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Change password")
+        form = QFormLayout(dialog)
+        current = QLineEdit()
+        new = QLineEdit()
+        confirm = QLineEdit()
+        for field in (current, new, confirm):
+            field.setEchoMode(QLineEdit.EchoMode.Password)
+        form.addRow("Current password", current)
+        form.addRow("New password (12+ characters)", new)
+        form.addRow("Confirm new password", confirm)
+        error = QLabel("")
+        error.setWordWrap(True)
+        error.setStyleSheet("color: #b53b45; font-weight: 600;")
+        form.addRow(error)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
+        )
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        if new.text() != confirm.text():
+            QMessageBox.warning(self, "Password unchanged", "The new passwords do not match.")
+            return
+        try:
+            self.service.change_password(self.username, current.text(), new.text())
+        except (ValueError, PermissionError, OSError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "Password unchanged", str(exc))
+            return
+        QMessageBox.information(self, "Password changed", "Your password was updated.")
+
     def sign_out(self):
         self.logout_requested.emit()
         self.close()
+
+
+def run_first_admin_setup(service: DesktopService) -> bool:
+    """Show a local first-run form; it is available only for an empty user store."""
+    dialog = QDialog()
+    dialog.setWindowTitle("Set up first administrator")
+    dialog.setMinimumWidth(440)
+    layout = QVBoxLayout(dialog)
+    for widget in page_heading(
+        "Create first administrator",
+        "This trusted local setup is available only before any accounts exist.",
+    ):
+        layout.addWidget(widget)
+    form = QFormLayout()
+    username = QLineEdit()
+    password = QLineEdit()
+    confirm = QLineEdit()
+    password.setEchoMode(QLineEdit.EchoMode.Password)
+    confirm.setEchoMode(QLineEdit.EchoMode.Password)
+    form.addRow("Username", username)
+    form.addRow("Password (12+ characters)", password)
+    form.addRow("Confirm password", confirm)
+    layout.addLayout(form)
+    error = QLabel("")
+    error.setWordWrap(True)
+    error.setStyleSheet("color: #b53b45; font-weight: 600;")
+    layout.addWidget(error)
+    buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+    setup = buttons.addButton("Create administrator", QDialogButtonBox.ButtonRole.AcceptRole)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+
+    def submit():
+        if password.text() != confirm.text():
+            error.setText("The passwords do not match.")
+            return
+        try:
+            service.bootstrap_admin(username.text(), password.text())
+        except (ValueError, PermissionError, OSError, sqlite3.Error) as exc:
+            error.setText(str(exc))
+            return
+        dialog.accept()
+
+    setup.clicked.connect(submit)
+    if dialog.exec() != QDialog.DialogCode.Accepted:
+        return False
+    QMessageBox.information(dialog, "Administrator ready", "Your administrator account is ready. Sign in to continue.")
+    return True
 
 
 def run_desktop(service: DesktopService) -> int:

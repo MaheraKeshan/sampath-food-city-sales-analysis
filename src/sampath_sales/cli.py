@@ -182,6 +182,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         "--database",
         help="SQLite database path (default: <data-dir>/sampath_sales.sqlite3)",
     )
+    parser.add_argument(
+        "--setup-admin",
+        action="store_true",
+        help="create the first administrator on an empty user store before login",
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     args = parser.parse_args(argv)
     if args.database and args.storage != "sqlite":
@@ -208,10 +213,21 @@ def main(argv: Optional[List[str]] = None) -> int:
             store=store,
         )
 
+        if args.setup_admin:
+            from sampath_sales.desktop_service import DesktopService
+
+            username = ctx.ask("First administrator username: ")
+            password = getpass.getpass("First administrator password: ")
+            confirm = getpass.getpass("Confirm password: ")
+            if password != confirm:
+                ctx.say("Passwords do not match.")
+                return 1
+            DesktopService(paths, store).bootstrap_admin(username, password)
+            ctx.say("Initial administrator created.")
         if not any(ctx.rows(paths.users)):
             ctx.say(
                 f"No user accounts found in {paths.users}.\n"
-                "Create the sample data first:  python scripts/generate_sample_data.py"
+                "Create the first admin with: sampath-sales --setup-admin"
             )
             return 1
 

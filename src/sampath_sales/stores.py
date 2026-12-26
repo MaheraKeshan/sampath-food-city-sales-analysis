@@ -48,12 +48,21 @@ class RowStore(Protocol):
         self, file_path: str | Path, row: Sequence[str], headers: Sequence[str]
     ) -> None: ...
 
+    def create_first_user(
+        self, file_path: str | Path, row: Sequence[str], headers: Sequence[str]
+    ) -> None: ...
+
     def update_row(
         self,
         file_path: str | Path,
         key_value: str,
         replacement: Sequence,
         headers: Sequence[str],
+    ) -> None: ...
+
+    def update_admin_sensitive(
+        self, file_path: str | Path, key_value: str, replacement: Sequence,
+        headers: Sequence[str], disabled_prefix: str,
     ) -> None: ...
 
     def close(self) -> None: ...
@@ -90,6 +99,16 @@ class CSVStore:
                 raise ValueError("That username is already registered.")
             append_rows(file_path, [row], USER_HEADERS)
 
+    def create_first_user(
+        self, file_path: str | Path, row: Sequence[str], headers: Sequence[str]
+    ) -> None:
+        if list(headers) != USER_HEADERS or len(row) != len(USER_HEADERS):
+            raise ValueError("Unexpected columns for users table")
+        with self._user_creation_lock:
+            if any(self.iter_rows(file_path)):
+                raise PermissionError("Initial administrator setup is available only on an empty user store.")
+            append_rows(file_path, [row], USER_HEADERS)
+
     def update_row(
         self,
         file_path: str | Path,
@@ -98,6 +117,30 @@ class CSVStore:
         headers: Sequence[str],
     ) -> None:
         update_csv_row(file_path, key_value, replacement, headers)
+
+    def update_admin_sensitive(
+        self, file_path: str | Path, key_value: str, replacement: Sequence,
+        headers: Sequence[str], disabled_prefix: str,
+    ) -> None:
+        with self._user_creation_lock:
+            users = list(self.iter_rows(file_path))
+            matching = [row for row in users if row and row[0] == key_value]
+            if len(matching) != 1:
+                raise ValueError(f"User {key_value!r} is not uniquely defined.")
+            current = matching[0]
+            current_role = current[2].strip().lower() if len(current) >= 3 else "staff"
+            current_enabled = len(current) >= 2 and not current[1].startswith(disabled_prefix)
+            new_role = str(replacement[2]).strip().lower()
+            new_enabled = not str(replacement[1]).startswith(disabled_prefix)
+            if current_role == "admin" and current_enabled and (new_role != "admin" or not new_enabled):
+                active_admins = sum(
+                    1 for row in users if len(row) >= 3
+                    and row[2].strip().lower() == "admin"
+                    and not row[1].startswith(disabled_prefix)
+                )
+                if active_admins <= 1:
+                    raise ValueError("The last active admin account cannot be disabled or demoted.")
+            update_csv_row(file_path, key_value, replacement, headers)
 
     def close(self) -> None:
         """CSV files do not keep a persistent connection open."""
@@ -242,6 +285,26 @@ class SQLiteStore:
             self.connection.rollback()
             raise
 
+    def create_first_user(
+        self, file_path: str | Path, row: Sequence[str], headers: Sequence[str]
+    ) -> None:
+        table, expected_headers = self._table_for(file_path)
+        if table != "users" or list(headers) != USER_HEADERS or len(row) != len(USER_HEADERS):
+            raise ValueError("Unexpected columns for users table")
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            has_users = self.connection.execute('SELECT 1 FROM "users" LIMIT 1').fetchone()
+            if has_users:
+                raise PermissionError("Initial administrator setup is available only on an empty user store.")
+            self.connection.execute(
+                self._insert_statement("users", USER_HEADERS),
+                tuple(str(value) for value in row),
+            )
+            self.connection.commit()
+        except Exception:
+            self.connection.rollback()
+            raise
+
     def update_row(
         self,
         file_path: str | Path,
@@ -269,6 +332,77 @@ class SQLiteStore:
                 f"WHERE {_quote(key_column)} = ?",
                 tuple(str(value) for value in replacement) + (key_value,),
             )
+
+    def import_csv_directory(self, csv_directory: str | Path) -> None:
+        """Atomically replace all tables from a structurally validated CSV folder."""
+        folder = Path(csv_directory).expanduser()
+        csv_store = CSVStore()
+        with self.connection:
+            for table, headers in _TABLE_HEADERS.items():
+                source_path = folder / f"{table}.csv"
+                self.connection.execute(f'DELETE FROM "{table}"')
+                self.connection.executemany(
+                    self._insert_statement(table, headers),
+                    self._normalized_rows(table, csv_store.iter_rows(source_path), source_path),
+                )
+
+    def restore_backup(self, backup_path: str | Path) -> None:
+        """Replace this database from a validated SQLite backup file."""
+        source_path = Path(backup_path).expanduser()
+        if source_path.is_dir():
+            source_path = source_path / self.database_path.name
+        if not source_path.is_file() or source_path.resolve() == self.database_path.resolve():
+            raise ValueError("Choose a separate SQLite backup file or its backup folder.")
+        source = sqlite3.connect(source_path.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            integrity = source.execute("PRAGMA quick_check").fetchone()
+            if not integrity or integrity[0] != "ok":
+                raise ValueError("The SQLite backup failed its integrity check.")
+            for table, headers in _TABLE_HEADERS.items():
+                columns = [row[1] for row in source.execute(f"PRAGMA table_info({_quote(table)})")]
+                if columns != headers:
+                    raise ValueError(f"The backup is missing the expected {table} table schema.")
+            source.backup(self.connection)
+        finally:
+            source.close()
+
+    def update_admin_sensitive(
+        self, file_path: str | Path, key_value: str, replacement: Sequence,
+        headers: Sequence[str], disabled_prefix: str,
+    ) -> None:
+        table, expected_headers = self._table_for(file_path)
+        if table != "users" or list(headers) != USER_HEADERS or len(replacement) != len(USER_HEADERS):
+            raise ValueError("Unexpected columns for users table")
+        self.connection.execute("BEGIN IMMEDIATE")
+        try:
+            rows = self.connection.execute(
+                'SELECT "Password", "Role" FROM "users" WHERE "Username" = ?',
+                (key_value,),
+            ).fetchall()
+            if len(rows) != 1:
+                raise ValueError(f"User {key_value!r} is not uniquely defined.")
+            current_password, current_role = rows[0]
+            active_admin = (
+                str(current_role).strip().lower() == "admin"
+                and not str(current_password).startswith(disabled_prefix)
+            )
+            new_role = str(replacement[2]).strip().lower()
+            new_enabled = not str(replacement[1]).startswith(disabled_prefix)
+            if active_admin and (new_role != "admin" or not new_enabled):
+                count = self.connection.execute(
+                    'SELECT COUNT(*) FROM "users" WHERE lower("Role") = \'admin\' '
+                    'AND "Password" NOT LIKE ?', (disabled_prefix + "%",)
+                ).fetchone()[0]
+                if count <= 1:
+                    raise ValueError("The last active admin account cannot be disabled or demoted.")
+            self.connection.execute(
+                'UPDATE "users" SET "Username"=?, "Password"=?, "Role"=? WHERE "Username"=?',
+                tuple(str(value) for value in replacement) + (key_value,),
+            )
+            self.connection.commit()
+        except Exception:
+            self.connection.rollback()
+            raise
 
     def backup(self, backup_root: str | Path) -> Path:
         """Use SQLite's online backup API to create a timestamped database copy."""

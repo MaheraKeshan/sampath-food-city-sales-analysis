@@ -66,10 +66,13 @@ I built it as a personal project to practise object-oriented design and testing 
 - **Total sales:** number and combined value of sales over an optional date range.
 - **All branches:** per-branch totals over an inclusive date range, including branches with no sales, with a bar chart.
 - **Detailed reports:** rank products by revenue within a branch, view daily/monthly network trends, and compare branches by sales total.
+- Dashboard date ranges compare revenue and transaction totals with the immediately preceding equal-length period.
+- Sales browsing supports text filtering and paging over the latest 5,000 valid rows; analytical reports stream the full dataset.
 - Leave either date bound blank for an open-ended range; leave both blank to include all dates.
 - Export branch, product, network-total, or all-branch summaries to a new CSV file.
 - Admin-only data audits flag malformed rows, duplicate IDs, unknown sales references, and legacy/invalid account roles.
-- Create timestamped backups: CSV files for the default backend, or a consistent SQLite database backup when SQLite is selected.
+- Create timestamped backups and preview/restore validated CSV or SQLite backups; malformed schemas/row shapes are rejected before replacement.
+- A metadata-only `audit.jsonl` records account provisioning, password changes, role/status changes, catalog/sale maintenance, backups, and restores.
 - Optional SQLite storage persists data in one local database; on first use it imports the selected CSV files once, retaining CSV as the default backend.
 
 ### 📝 Data Entry
@@ -84,7 +87,8 @@ I built it as a personal project to practise object-oriented design and testing 
 - Only signed-in admins and managers can create accounts: admins can create staff, manager, or admin accounts; managers can create staff accounts only.
 - There is no public/self-registration portal; staff and other users cannot create accounts.
 - PBKDF2-HMAC-SHA256 salted password hashes; no plain-text passwords.
-- Hidden password entry.
+- Hidden password entry and self-service password change after current-password verification.
+- Admin account enable/disable and role changes; the last active administrator cannot be disabled or demoted.
 - Constant-time hash comparison.
 - Role-based permissions for administrators, managers and read-only staff.
 
@@ -101,7 +105,7 @@ I built it as a personal project to practise object-oriented design and testing 
 - Layered, modular package under `src/`.
 - Optional PySide6 desktop workspace with dashboard, sales/catalog screens, reports, charts, audits, and backups.
 - Dependency injection for easy testing.
-- 135 automated tests with pytest.
+- 148 automated tests with pytest.
 - GitHub Actions workflow running the tests on Python 3.10 to 3.13.
 
 ---
@@ -320,15 +324,25 @@ Start the PySide6 desktop workspace (install `.[gui]` first):
 sampath-sales-desktop
 ```
 
-The desktop app accepts the same storage options, for example `sampath-sales-desktop --storage sqlite`. Sample data is included in `data/`. Log in with one of the demo accounts:
+The desktop app accepts the same storage options, for example `sampath-sales-desktop --storage sqlite`. The bundled CSV data contains **no login accounts**. On first launch with an empty user store, the desktop presents a first-administrator setup form. From a terminal, the equivalent hidden-input bootstrap is `sampath-sales-desktop --setup-admin` (or `sampath-sales --setup-admin` for CLI users):
 
-| Username | Password | Role |
-|---|---|---|
-| `admin` | `admin123` | `admin` — all options |
-| `manager` | `password` | `manager` — sales entry, analysis, and CSV export; cannot manage catalogs |
-| `staff` | `123456` | `staff` — analysis and CSV export only |
+```bash
+sampath-sales-desktop --setup-admin
+```
 
-These accounts exist for demonstration only. Replace `data/users.csv` before using the application for anything real (see [Security](#-security)).
+This setup is allowed only while the selected user store is empty. There is no public registration or built-in/demo password. After setup, admins provision manager, admin, and staff accounts from the signed-in application.
+
+### Windows Portable Desktop Package
+
+On Windows with Python installed, build the portable onedir application from the repository:
+
+```powershell
+.\scripts\build_windows.ps1
+```
+
+Distribute the complete `dist/SampathSalesDesk/` folder (usually as a ZIP), not only the executable. On a packaged Windows launch, application data defaults to `%LOCALAPPDATA%\Sampath Food City\Sales Desk`; it is outside the package folder so replacing the application directory during an update does not remove users, catalogs, or sales. The app opens the first-admin setup form when this persistent store is empty. Users can override the storage directory with `--data-dir` or `SAMPATH_DATA_DIR`.
+
+A Windows CI workflow builds the package and smoke-tests the executable. Before each release, follow the clean-machine install, update, and data-retention procedure in [`docs/WINDOWS_RELEASE_CHECKLIST.md`](docs/WINDOWS_RELEASE_CHECKLIST.md).
 
 ### 5. Generate Fresh Data (Optional)
 
@@ -350,6 +364,7 @@ python scripts/generate_sample_data.py --rows 200
 | `--storage csv` or `--storage sqlite` | Storage backend (default: `csv`, preserving existing behavior) |
 | `--database PATH` | SQLite database path (only with `--storage sqlite`; default: `<data-dir>/sampath_sales.sqlite3`) |
 | `--no-plots` | Print results only; do not open chart windows |
+| `--setup-admin` | Interactively create the first administrator on an empty user store |
 | `--version` | Show the version and exit |
 | `-h`, `--help` | Show help |
 
@@ -627,10 +642,10 @@ When SQLite is selected, changing the CSV after its one-time import does not cha
 
 ### Known Limitations
 
-- The demo accounts use deliberately weak passwords and are published in this README. **Replace them before any real use.**
+- The first administrator is created locally with `sampath-sales-desktop --setup-admin`; protect the machine and data directory because local file access can bypass application controls.
 - Roles are stored in the local selected data store. This is suitable for a local desktop application, not a trusted authorization boundary when users can edit the data files.
-- CSV files are not encrypted, and there is no audit log of who changed what.
-- CSV storage is designed for a single user at a time; simultaneous writers could interleave rows. SQLite provides database transactions, but the application remains local rather than a hosted multi-user service.
+- CSV files are not encrypted. A metadata-only audit log records account changes and maintenance actions; do not treat it as tamper-proof against users with filesystem access.
+- CSV storage is intended for a single active writer. SQLite transactions are preferable when more than one local application instance may write, but the application remains local rather than a hosted multi-user service.
 
 ---
 

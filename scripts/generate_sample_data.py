@@ -11,8 +11,8 @@ A large data set for testing performance (streamed to disk, ~1 million rows)::
 
     python scripts/generate_sample_data.py --rows 1000000 --output-dir large_data
 
-Demo logins created: admin/admin123 (admin), manager/password (manager), staff/123456 (staff).
-These are for demonstration only. Never reuse them anywhere real.
+No login accounts are created. Set up the first administrator with
+``sampath-sales-desktop --setup-admin`` after generating data.
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ from pathlib import Path
 # Allow running without installing the package.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from sampath_sales.auth import hash_password  # noqa: E402
 from sampath_sales.config import (  # noqa: E402
     BRANCH_HEADERS,
     PRODUCT_HEADERS,
@@ -36,11 +35,6 @@ from sampath_sales.config import (  # noqa: E402
     DataPaths,
 )
 
-DEMO_USERS = [
-    ("admin", "admin123", "admin"),
-    ("manager", "password", "manager"),
-    ("staff", "123456", "staff"),
-]
 BRANCHES = [
     ["B001", "Main Branch", "Colombo"],
     ["B002", "Sub Branch 1", "Kandy"],
@@ -99,14 +93,7 @@ def main() -> None:
     paths.directory.mkdir(parents=True, exist_ok=True)
     rng = random.Random(args.seed)
 
-    write_csv(
-        paths.users,
-        USER_HEADERS,
-        (
-            [name, hash_password(password), role]
-            for name, password, role in DEMO_USERS
-        ),
-    )
+    write_csv(paths.users, USER_HEADERS, [])
     write_csv(paths.branches, BRANCH_HEADERS, BRANCHES)
     write_csv(paths.products, PRODUCT_HEADERS, PRODUCTS)
     write_csv(paths.sales, SALE_HEADERS, sales_rows(args.rows, args.end_date, args.days, rng))

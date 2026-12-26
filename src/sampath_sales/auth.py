@@ -11,6 +11,7 @@ from pathlib import Path
 from sampath_sales.data_loader import DataLoaderFactory
 
 _ALGORITHM = "pbkdf2_sha256"
+DISABLED_PASSWORD_PREFIX = "disabled$"
 _DEFAULT_ITERATIONS = 200_000
 _MAX_ITERATIONS = 1_000_000
 VALID_ROLES = {"admin", "manager", "staff"}
@@ -44,7 +45,9 @@ def hash_password(
 
 
 def verify_password(password: str, stored: str) -> bool:
-    """Check a password against a stored hash. Malformed hashes never match."""
+    """Check an active password hash; disabled accounts never authenticate."""
+    if stored.startswith(DISABLED_PASSWORD_PREFIX):
+        return False
     try:
         algorithm, iterations_text, salt_b64, hash_b64 = stored.split("$")
         if algorithm != _ALGORITHM:

@@ -6,7 +6,12 @@ import csv
 
 import pytest
 
-from sampath_sales.maintenance import audit_data, create_backup
+from sampath_sales.maintenance import (
+    audit_data,
+    create_backup,
+    preview_csv_backup,
+    restore_csv_backup,
+)
 
 
 def test_audit_reports_clean_sample_data(paths):
@@ -86,6 +91,24 @@ def test_backup_copies_all_csv_files_without_touching_sources(paths, tmp_path):
         path.name: path.read_bytes()
         for path in (paths.users, paths.branches, paths.products, paths.sales)
     } == source_contents
+
+
+def test_backup_preview_and_restore_recover_original_csv_files(paths, tmp_path):
+    backup = create_backup(paths, tmp_path / "backups")
+    original = {file.name: file.read_bytes() for file in backup.iterdir()}
+    paths.sales.write_text("corrupt\\n", encoding="utf-8")
+    preview = preview_csv_backup(backup)
+    assert preview.issue_count == 0
+    restored_report = restore_csv_backup(paths, backup)
+    assert restored_report.issue_count == 0
+    assert {name: (paths.directory / name).read_bytes() for name in original} == original
+
+
+def test_backup_preview_rejects_bad_headers_and_row_shapes(paths, tmp_path):
+    backup = create_backup(paths, tmp_path / "backups")
+    (backup / "sales.csv").write_text("bad,header\\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid header"):
+        preview_csv_backup(backup)
 
 
 def test_backup_requires_all_data_files(paths, tmp_path):

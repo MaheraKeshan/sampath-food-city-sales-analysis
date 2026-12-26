@@ -87,6 +87,15 @@ def test_unknown_role_is_restricted_to_staff(paths, tmp_path):
     assert authenticate_user(users_file, "user", "pw") == "staff"
 
 
+def test_disabled_password_marker_is_rejected_by_authentication():
+    stored = "disabled$" + hash_password("Correct-Horse-56", iterations=1000)
+    assert verify_password("Correct-Horse-56", stored) is False
+    from sampath_sales.auth import authenticate_user_rows
+    assert authenticate_user_rows(
+        [["disabled.user", stored, "admin"]], "disabled.user", "Correct-Horse-56"
+    ) is None
+
+
 def test_password_hashing_round_trip():
     stored = hash_password("s3cret")
     assert "s3cret" not in stored
@@ -232,7 +241,8 @@ def test_main_creates_missing_files_and_explains_when_no_users(tmp_path, capsys)
     exit_code = cli.main(["--data-dir", str(tmp_path / "fresh"), "--no-plots"])
 
     assert exit_code == 1
-    assert "generate_sample_data.py" in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert "sampath-sales --setup-admin" in output
     for name in ("users", "branches", "products", "sales"):
         assert (tmp_path / "fresh" / f"{name}.csv").exists()
 
