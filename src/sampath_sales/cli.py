@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import sqlite3
 import sys
 from typing import Callable, Dict, List, Optional, Tuple
 
 from sampath_sales import __version__
-from sampath_sales.auth import DEFAULT_ROLE, VALID_ROLES, authenticate_user, has_users
+from sampath_sales.auth import (
+    DEFAULT_ROLE,
+    VALID_ROLES,
+    authenticate_user_rows,
+)
 from sampath_sales.commands import (
     AddBranchCommand,
     AddProductCommand,
@@ -33,6 +38,7 @@ from sampath_sales.config import (
     DataPaths,
 )
 from sampath_sales.storage import ensure_csv
+from sampath_sales.stores import CSVStore, SQLiteStore
 
 MAX_LOGIN_ATTEMPTS = 3
 LOGOUT_KEY = "13"
@@ -116,7 +122,7 @@ def login(ctx: AppContext, password_fn: Optional[Callable[[str], str]] = None) -
     for _ in range(MAX_LOGIN_ATTEMPTS):
         username = ctx.ask("Enter username: ")
         password = password_fn("Enter password: ")
-        role = authenticate_user(ctx.paths.users, username, password)
+        role = authenticate_user_rows(ctx.rows(ctx.paths.users), username, password)
         if role is not None:
             ctx.user_role = role
             ctx.say("Login successful!")
@@ -166,30 +172,62 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--no-plots", action="store_true", help="print results only; do not open charts"
     )
+    parser.add_argument(
+        "--storage",
+        choices=("csv", "sqlite"),
+        default="csv",
+        help="storage backend (default: csv)",
+    )
+    parser.add_argument(
+        "--database",
+        help="SQLite database path (default: <data-dir>/sampath_sales.sqlite3)",
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.database and args.storage != "sqlite":
+        parser.error("--database can only be used with --storage sqlite")
+    return args
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
     paths = DataPaths.from_environment(args.data_dir)
-    initialise_data_files(paths)
-    ctx = AppContext(paths=paths, show_plots=not args.no_plots)
-
-    if not has_users(paths.users):
-        ctx.say(
-            f"No user accounts found in {paths.users}.\n"
-            "Create the sample data first:  python scripts/generate_sample_data.py"
-        )
-        return 1
-
+    store = None
+    ctx = None
     try:
-        if not login(ctx):
+        # CSV files are also the one-time import source when SQLite is selected.
+        initialise_data_files(paths)
+        if args.storage == "sqlite":
+            database_path = args.database or str(paths.directory / "sampath_sales.sqlite3")
+            store = SQLiteStore(database_path, seed_paths=paths)
+        else:
+            store = CSVStore()
+        ctx = AppContext(
+            paths=paths,
+            show_plots=not args.no_plots,
+            store=store,
+        )
+
+        if not any(ctx.rows(paths.users)):
+            ctx.say(
+                f"No user accounts found in {paths.users}.\n"
+                "Create the sample data first:  python scripts/generate_sample_data.py"
+            )
             return 1
-        run_menu(ctx)
-    except (EOFError, KeyboardInterrupt):
-        ctx.say("\nGoodbye.")
-    return 0
+
+        try:
+            if not login(ctx):
+                return 1
+            run_menu(ctx)
+        except (EOFError, KeyboardInterrupt):
+            ctx.say("\nGoodbye.")
+        return 0
+    except (OSError, ValueError, sqlite3.Error) as error:
+        print(f"Storage initialization or operation failed: {error}")
+        return 1
+    finally:
+        if store is not None:
+            store.close()
 
 
 if __name__ == "__main__":

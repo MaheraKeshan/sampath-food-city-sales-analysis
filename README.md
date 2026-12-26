@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/badge/CLI-Command--Line%20App-black?style=flat-square" alt="Command-line application"/>
   <img src="https://img.shields.io/badge/Matplotlib-Charts-11557C?style=flat-square" alt="Matplotlib"/>
   <img src="https://img.shields.io/badge/PBKDF2-Password%20Hashing-6BA81E?style=flat-square" alt="PBKDF2 password hashing"/>
-  <img src="https://img.shields.io/badge/CSV-Streaming%20Data%20Store-orange?style=flat-square" alt="CSV data store"/>
+  <img src="https://img.shields.io/badge/CSV%20%2B%20SQLite-Storage-orange?style=flat-square" alt="CSV and SQLite storage"/>
   <img src="https://img.shields.io/badge/Tests-Pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="Pytest"/>
   <img src="https://github.com/MaheraKeshan/sampath-food-city-sales-analysis/actions/workflows/tests.yml/badge.svg" alt="Tests workflow status"/>
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT license"/>
@@ -69,7 +69,8 @@ I built it as a personal project to practise object-oriented design and testing 
 - Leave either date bound blank for an open-ended range; leave both blank to include all dates.
 - Export branch, product, network-total, or all-branch summaries to a new CSV file.
 - Admin-only data audits flag malformed rows, duplicate IDs, unknown sales references, and legacy/invalid account roles.
-- Create timestamped backups of the users, branches, products, and sales CSV files.
+- Create timestamped backups: CSV files for the default backend, or a consistent SQLite database backup when SQLite is selected.
+- Optional SQLite storage persists data in one local database; on first use it imports the selected CSV files once, retaining CSV as the default backend.
 
 ### 📝 Data Entry
 
@@ -97,7 +98,7 @@ I built it as a personal project to practise object-oriented design and testing 
 
 - Layered, modular package under `src/`.
 - Dependency injection for easy testing.
-- 108 automated tests with pytest.
+- 114 automated tests with pytest.
 - GitHub Actions workflow running the tests on Python 3.10 to 3.13.
 
 ---
@@ -108,7 +109,7 @@ I built it as a personal project to practise object-oriented design and testing 
 |---|---|
 | Programming Language | Python 3.10+ |
 | Charts | Matplotlib |
-| Data Storage | CSV files (standard-library `csv`) |
+| Data Storage | CSV files by default; optional SQLite (`sqlite3`, standard library) |
 | Statistics | Python `statistics` module |
 | Password Hashing | PBKDF2-HMAC-SHA256 (`hashlib`) |
 | Command-line Parsing | `argparse` |
@@ -130,12 +131,12 @@ flowchart LR
     CLI --> AUTH["auth.py<br/>password hashing"]
     CMD --> ANA["analysis.py<br/>pure functions"]
     CMD --> PLT["plots.py<br/>matplotlib charts"]
-    CMD --> LOAD["data_loader.py<br/>Factory + Singleton"]
-    CMD --> STO["storage.py<br/>append CSV rows"]
+    CMD --> STORE["stores.py<br/>RowStore"]
     CMD --> RPT["reporting.py<br/>CSV exports"]
-    AUTH --> LOAD
-    LOAD --> CSV[("CSV files<br/>data/")]
-    STO --> CSV
+    AUTH --> STORE
+    STORE --> CSV[("CSV files<br/>default")]
+    STORE --> DB[("SQLite database<br/>optional")]
+    LOAD["data_loader.py<br/>CSV loader"] --> STORE
 ```
 
 ```mermaid
@@ -193,8 +194,9 @@ classDiagram
 | `src/sampath_sales/plots.py` | Matplotlib charts, imported lazily |
 | `src/sampath_sales/data_loader.py` | `DataLoader`, `CSVDataLoader` and the singleton `DataLoaderFactory` |
 | `src/sampath_sales/storage.py` | Safe CSV creation, appending, and atomic row updates |
+| `src/sampath_sales/stores.py` | Shared row-store interface with CSV and optional SQLite implementations |
 | `src/sampath_sales/reporting.py` | CSV report creation without overwrites, with spreadsheet-safe text |
-| `src/sampath_sales/maintenance.py` | CSV integrity audit and timestamped backup creation |
+| `src/sampath_sales/maintenance.py` | Data integrity audit and timestamped CSV backup creation |
 | `src/sampath_sales/auth.py` | Password hashing, verification and authentication |
 | `src/sampath_sales/config.py` | File locations and CSV headers |
 | `scripts/generate_sample_data.py` | Sample and large-dataset generator |
@@ -322,6 +324,8 @@ python scripts/generate_sample_data.py --rows 200
 | Option | Description |
 |---|---|
 | `--data-dir PATH` | Folder containing the four CSV files (default: `$SAMPATH_DATA_DIR`, otherwise `./data`) |
+| `--storage csv` or `--storage sqlite` | Storage backend (default: `csv`, preserving existing behavior) |
+| `--database PATH` | SQLite database path (only with `--storage sqlite`; default: `<data-dir>/sampath_sales.sqlite3`) |
 | `--no-plots` | Print results only; do not open chart windows |
 | `--version` | Show the version and exit |
 | `-h`, `--help` | Show help |
@@ -332,6 +336,16 @@ python scripts/generate_sample_data.py --rows 200
 |---|---|---|
 | `SAMPATH_DATA_DIR` | `data` | Folder holding the CSV files, used when `--data-dir` is not given |
 | `MPLBACKEND` | Matplotlib default | Set to `Agg` to run on a machine with no display |
+
+Use the existing CSV files by default, or opt into SQLite explicitly:
+
+```bash
+sampath-sales --no-plots
+sampath-sales --storage sqlite --no-plots
+sampath-sales --storage sqlite --database ./private/sales.sqlite3 --no-plots
+```
+
+On first SQLite launch, the four CSV files in `--data-dir` (or the configured default directory) are imported once. Thereafter, SQLite is authoritative: additions and product updates are saved in the database, and later CSV edits are not re-imported. Backups from the SQLite maintenance menu contain a consistent database copy; CSV mode continues to back up the four CSV files. Keep database files private because they contain user credential hashes. The default local database path is Git-ignored.
 
 ### Data Generator Options
 
@@ -517,7 +531,7 @@ Unknown Product ID 'P999'. Nothing was saved.
 
 ## 💾 Data Management
 
-All data lives in four CSV files in the data folder. Missing files are created automatically with the correct header row.
+CSV is the default backend: data lives in four CSV files in the data folder, and missing files are created automatically with the correct header row. SQLite is available as an opt-in backend using the command-line options above. Its four tables mirror these CSV schemas; the first run seeds the database from CSV once, and subsequent reads and writes use SQLite.
 
 | File | Columns |
 |---|---|
@@ -596,7 +610,7 @@ Then add a row `username,<hash>,<role>` to `users.csv`, using one of `admin`, `m
 - The demo accounts use deliberately weak passwords and are published in this README. **Replace them before any real use.**
 - Roles are stored in a local CSV file. This is suitable for a single-user/local CLI, not a trusted authorization boundary when users can edit the data files.
 - CSV files are not encrypted, and there is no audit log of who changed what.
-- CSV storage is designed for a single user at a time; simultaneous writers could interleave rows.
+- CSV storage is designed for a single user at a time; simultaneous writers could interleave rows. SQLite provides database transactions, but this remains a local CLI rather than a hosted multi-user service.
 
 ---
 
@@ -627,10 +641,11 @@ $env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
 | File | Tests | Covers |
 |---|---|---|
 | `tests/test_commands.py` | 45 | Branch/product/sale entry, analyses, validation, CSV exports, detail reports, charts |
-| `tests/test_cli.py` | 23 | Login, roles, password hashing, menu, full start-to-finish runs |
+| `tests/test_cli.py` | 24 | Login, roles, password hashing, menu, full start-to-finish runs including SQLite persistence |
 | `tests/test_data_loader.py` | 31 | Factory, singleton, CSV loading, chunking, ranking/trends, catalog updates, date and amount validation |
 | `tests/test_reporting.py` | 3 | CSV serialization, spreadsheet-safe text, and overwrite protection |
 | `tests/test_maintenance.py` | 6 | CSV headers, integrity findings, capped issue details, and backup copying |
+| `tests/test_stores.py` | 5 | SQLite import, legacy-role normalization, persistence operations, one-time seeding, backup, and path safety |
 
 ### Test Coverage Areas
 
@@ -671,7 +686,7 @@ The test files and coverage areas above document the current test plan and regre
 | Salted password hashing and login | Completed |
 | Streaming and chunked CSV loading | Completed |
 | Factory, Singleton and Command patterns | Completed |
-| Automated test suite (108 tests) | Completed |
+| Automated test suite (114 tests) | Completed |
 | Sample and large-dataset generator | Completed |
 | GitHub Actions CI | Completed |
 | Add and update product catalog through the menu | Completed |
@@ -681,7 +696,8 @@ The test files and coverage areas above document the current test plan and regre
 | Role-based access for admin, manager, and read-only staff | Completed |
 | Product revenue rankings, sales trends, and branch comparisons | Completed |
 | CSV data audits and timestamped backups | Completed |
-| Database backend (SQLite or PostgreSQL) behind the existing loader interface | Idea |
+| Optional SQLite storage backend | In progress |
+| Optional SQLite storage backend behind the row-store interface | Completed |
 
 "Idea" items are possible next steps and have not been started.
 

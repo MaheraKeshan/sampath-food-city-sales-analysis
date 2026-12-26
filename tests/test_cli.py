@@ -256,6 +256,39 @@ def test_main_end_to_end(tmp_path, monkeypatch, capsys):
     assert "Logged out." in output
 
 
+def test_main_sqlite_backend_persists_sales_across_sessions(
+    tmp_path, monkeypatch, capsys
+):
+    paths = DataPaths(tmp_path / "csv-data")
+    cli.initialise_data_files(paths)
+    write_csv(paths.users, USER_HEADERS, [["admin", hash_password("pw", iterations=1000), "admin"]])
+    write_csv(paths.branches, ["Branch ID", "Branch Name", "Location"], [["B001", "Main", "Colombo"]])
+    write_csv(paths.products, ["Product ID", "Product Name"], [["P001", "Rice"]])
+    database = tmp_path / "store.sqlite3"
+    argv = [
+        "--data-dir", str(paths.directory),
+        "--storage", "sqlite",
+        "--database", str(database),
+        "--no-plots",
+    ]
+
+    def run_session(inputs):
+        answers = iter(inputs)
+        monkeypatch.setattr("builtins.input", lambda prompt="": next(answers))
+        monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "pw")
+        return cli.main(argv)
+
+    assert run_session(["admin", "2", "B001", "P001", "125.50", "13"]) == 0
+    first_output = capsys.readouterr().out
+    assert "Sale added successfully." in first_output
+
+    assert run_session(["admin", "6", "", "", "13"]) == 0
+    second_output = capsys.readouterr().out
+    assert "Total Sales Amount: 125.50 LKR" in second_output
+    assert database.exists()
+    assert CSVDataLoader(paths.sales).load_data() == []
+
+
 def test_main_exits_cleanly_on_end_of_input(tmp_path, monkeypatch, capsys):
     paths = DataPaths(tmp_path)
     cli.initialise_data_files(paths)

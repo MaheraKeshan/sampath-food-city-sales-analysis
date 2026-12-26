@@ -20,10 +20,9 @@ from sampath_sales.config import (
     SALE_HEADERS,
     DataPaths,
 )
-from sampath_sales.data_loader import DataLoaderFactory
 from sampath_sales.maintenance import audit_data, create_backup
 from sampath_sales.reporting import export_csv_report
-from sampath_sales.storage import append_rows, update_csv_row
+from sampath_sales.stores import CSVStore, RowStore
 
 
 @dataclass
@@ -35,7 +34,7 @@ class AppContext:
     input_fn: Callable[[str], str] = lambda prompt: input(prompt)
     output_fn: Callable[..., None] = lambda message: print(message)
     today_fn: Callable[[], date] = date.today
-    loader_factory: DataLoaderFactory = field(default_factory=DataLoaderFactory)
+    store: RowStore = field(default_factory=CSVStore)
     user_role: str = "staff"
 
     def ask(self, prompt: str) -> str:
@@ -45,7 +44,13 @@ class AppContext:
         self.output_fn(message)
 
     def rows(self, file_path) -> Iterator[List[str]]:
-        return self.loader_factory.create_loader(file_path).iter_rows()
+        return self.store.iter_rows(file_path)
+
+    def append_rows(self, file_path, rows, headers) -> None:
+        self.store.append_rows(file_path, rows, headers)
+
+    def update_row(self, file_path, key_value, replacement, headers) -> None:
+        self.store.update_row(file_path, key_value, replacement, headers)
 
     def sales(self) -> Iterator[analysis.Sale]:
         return analysis.iter_sales(self.rows(self.paths.sales))
@@ -94,7 +99,9 @@ class AddBranchCommand(Command):
             ctx.say(f"Branch ID {branch_id} already exists. Nothing was saved.")
             return
 
-        append_rows(ctx.paths.branches, [[branch_id, branch_name, location]], BRANCH_HEADERS)
+        ctx.append_rows(
+            ctx.paths.branches, [[branch_id, branch_name, location]], BRANCH_HEADERS
+        )
         ctx.say(f"Branch {branch_name} added successfully.")
 
 
@@ -112,7 +119,7 @@ class AddProductCommand(Command):
             ctx.say(f"Product ID {product_id} already exists. Nothing was saved.")
             return
 
-        append_rows(
+        ctx.append_rows(
             ctx.paths.products,
             [[product_id, product_name]],
             PRODUCT_HEADERS,
@@ -142,7 +149,7 @@ class UpdateProductCommand(Command):
             return
 
         try:
-            update_csv_row(
+            ctx.update_row(
                 ctx.paths.products,
                 product_id,
                 [product_id, product_name],
@@ -181,7 +188,7 @@ class AddSaleCommand(Command):
             return
 
         sale_date = ctx.today_fn().isoformat()
-        append_rows(
+        ctx.append_rows(
             ctx.paths.sales, [[branch_id, product_id, amount_text, sale_date]], SALE_HEADERS
         )
         ctx.say("Sale added successfully.")
@@ -531,7 +538,11 @@ class DataMaintenanceCommand(Command):
 
     def _audit(self) -> None:
         ctx = self.context
-        report = audit_data(ctx.paths)
+        report = audit_data(
+            ctx.paths,
+            row_reader=ctx.rows,
+            check_headers=ctx.store.backend == "csv",
+        )
         ctx.say(f"Rows scanned: {report.rows_scanned}")
         if report.issue_count == 0:
             ctx.say("Data audit passed. No issues found.")
@@ -546,7 +557,10 @@ class DataMaintenanceCommand(Command):
         ctx = self.context
         backup_root = ctx.ask("Backup folder [backups]: ") or "backups"
         try:
-            backup_path = create_backup(ctx.paths, backup_root)
+            if ctx.store.backend == "sqlite":
+                backup_path = ctx.store.backup(backup_root)
+            else:
+                backup_path = create_backup(ctx.paths, backup_root)
         except (OSError, ValueError) as error:
             ctx.say(f"Backup failed: {error}")
             return
