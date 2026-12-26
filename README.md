@@ -68,6 +68,8 @@ I built it as a personal project to practise object-oriented design and testing 
 - **Detailed reports:** rank products by revenue within a branch, view daily/monthly network trends, and compare branches by sales total.
 - Leave either date bound blank for an open-ended range; leave both blank to include all dates.
 - Export branch, product, network-total, or all-branch summaries to a new CSV file.
+- Admin-only data audits flag malformed rows, duplicate IDs, unknown sales references, and legacy/invalid account roles.
+- Create timestamped backups of the users, branches, products, and sales CSV files.
 
 ### 📝 Data Entry
 
@@ -95,7 +97,7 @@ I built it as a personal project to practise object-oriented design and testing 
 
 - Layered, modular package under `src/`.
 - Dependency injection for easy testing.
-- 102 automated tests with pytest.
+- 108 automated tests with pytest.
 - GitHub Actions workflow running the tests on Python 3.10 to 3.13.
 
 ---
@@ -192,6 +194,7 @@ classDiagram
 | `src/sampath_sales/data_loader.py` | `DataLoader`, `CSVDataLoader` and the singleton `DataLoaderFactory` |
 | `src/sampath_sales/storage.py` | Safe CSV creation, appending, and atomic row updates |
 | `src/sampath_sales/reporting.py` | CSV report creation without overwrites, with spreadsheet-safe text |
+| `src/sampath_sales/maintenance.py` | CSV integrity audit and timestamped backup creation |
 | `src/sampath_sales/auth.py` | Password hashing, verification and authentication |
 | `src/sampath_sales/config.py` | File locations and CSV headers |
 | `scripts/generate_sample_data.py` | Sample and large-dataset generator |
@@ -372,7 +375,8 @@ After logging in, users see only the menu actions allowed for their role. The fu
 9. Add a New Product
 10. Update a Product
 11. Detailed Sales Reports
-12. Log out
+12. Data Audit and Backup
+13. Log out
 ```
 
 Close a chart window to return to the menu.
@@ -392,14 +396,15 @@ Close a chart window to return to the menu.
 | 9 Add a New Product | Product ID, product name | Confirmation | None |
 | 10 Update a Product | Product ID, new product name | Confirmation | None |
 | 11 Detailed reports | Report type, relevant ID/granularity, date range | Ranked product sales, daily/monthly trends, or branch comparison | None |
-| 12 Log out | None | Ends the session | None |
+| 12 Data audit and backup | Audit or backup; backup destination if selected | Data-quality findings or timestamped backup location | None |
+| 13 Log out | None | Ends the session | None |
 
 ### Example: Branch Analysis
 
 Date filters are inclusive. Leave either bound blank for an open-ended range, or leave both blank for all dates.
 
 ```text
-Enter your choice (1-12): 3
+Enter your choice (1-13): 3
 Enter Branch ID: B001
 Enter start date YYYY-MM-DD (blank for no lower bound): 2024-12-01
 Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
@@ -422,7 +427,7 @@ Median Price: 14,467.83 LKR
 ### Example: Export a Network Total CSV
 
 ```text
-Enter your choice (1-12): 8
+Enter your choice (1-13): 8
 ===== Export Sales Report =====
 1. One branch summary
 2. One product summary
@@ -440,7 +445,7 @@ Exports create a new CSV file and refuse to overwrite an existing file.
 ### Example: Product Revenue Ranking
 
 ```text
-Enter your choice (1-12): 11
+Enter your choice (1-13): 11
 ===== Detailed Sales Reports =====
 1. Product revenue by branch
 2. Network sales trend
@@ -454,6 +459,25 @@ Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
 1. P001 - Rice: 30,000.00 LKR revenue, 4 sales, 7,500.00 LKR average
 2. P005 - Tea: 20,000.00 LKR revenue, 3 sales, 6,666.67 LKR average
 ```
+
+### Example: Audit and Back Up Data
+
+```text
+Enter your choice (1-13): 12
+===== Data Maintenance =====
+1. Audit CSV data
+2. Back up all CSV data
+Choose an action (1-2): 1
+Rows scanned: 212
+Data audit passed. No issues found.
+
+Enter your choice (1-13): 12
+Choose an action (1-2): 2
+Backup folder [backups]:
+Backup created at backups/backup-20261226T000000000000Z
+```
+
+Backups include password hashes and other business data. Store them in a private, protected location.
 
 ### Example: Weekly Analysis
 
@@ -606,6 +630,7 @@ $env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
 | `tests/test_cli.py` | 23 | Login, roles, password hashing, menu, full start-to-finish runs |
 | `tests/test_data_loader.py` | 31 | Factory, singleton, CSV loading, chunking, ranking/trends, catalog updates, date and amount validation |
 | `tests/test_reporting.py` | 3 | CSV serialization, spreadsheet-safe text, and overwrite protection |
+| `tests/test_maintenance.py` | 6 | CSV headers, integrity findings, capped issue details, and backup copying |
 
 ### Test Coverage Areas
 
@@ -618,6 +643,7 @@ $env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
 - Persistence across sessions.
 - Chart functions (drawn on the non-interactive `Agg` backend, and checked to run only when enabled).
 - Factory extensibility and singleton behaviour.
+- Data audits for malformed rows, duplicate keys, and unknown references; backup integrity.
 - Streaming over 100,000 rows.
 
 Tests run against temporary folders with scripted input and a fixed date, so they never touch your real data, need no display, and give the same result every day.
@@ -645,7 +671,7 @@ The test files and coverage areas above document the current test plan and regre
 | Salted password hashing and login | Completed |
 | Streaming and chunked CSV loading | Completed |
 | Factory, Singleton and Command patterns | Completed |
-| Automated test suite (102 tests) | Completed |
+| Automated test suite (108 tests) | Completed |
 | Sample and large-dataset generator | Completed |
 | GitHub Actions CI | Completed |
 | Add and update product catalog through the menu | Completed |
@@ -654,6 +680,7 @@ The test files and coverage areas above document the current test plan and regre
 | Inclusive date-range filters for sales analyses | Completed |
 | Role-based access for admin, manager, and read-only staff | Completed |
 | Product revenue rankings, sales trends, and branch comparisons | Completed |
+| CSV data audits and timestamped backups | Completed |
 | Database backend (SQLite or PostgreSQL) behind the existing loader interface | Idea |
 
 "Idea" items are possible next steps and have not been started.
