@@ -30,7 +30,11 @@ def write_csv(path, headers, rows):
 @pytest.fixture
 def paths(tmp_path) -> DataPaths:
     data_paths = DataPaths(tmp_path)
-    write_csv(data_paths.users, USER_HEADERS, [["admin", hash_password("admin123", iterations=1000)]])
+    write_csv(
+        data_paths.users,
+        USER_HEADERS,
+        [["admin", hash_password("admin123", iterations=1000), "admin"]],
+    )
     write_csv(data_paths.branches, BRANCH_HEADERS, [["B001", "Main Branch", "Colombo"]])
     write_csv(data_paths.products, PRODUCT_HEADERS, [["P001", "Rice"], ["P002", "Sugar"]])
     write_csv(data_paths.sales, SALE_HEADERS, [])
@@ -49,6 +53,7 @@ class Session:
             input_fn=lambda prompt: next(self._inputs),
             output_fn=self.output.append,
             today_fn=lambda: FIXED_TODAY,
+            user_role="admin",
         )
 
     @property

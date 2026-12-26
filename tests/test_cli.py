@@ -5,9 +5,14 @@ from __future__ import annotations
 import pytest
 
 from sampath_sales import cli
-from sampath_sales.auth import authenticate, hash_password, verify_password
+from sampath_sales.auth import (
+    authenticate,
+    authenticate_user,
+    hash_password,
+    verify_password,
+)
 from sampath_sales.commands import AppContext
-from sampath_sales.config import DataPaths
+from sampath_sales.config import USER_HEADERS, DataPaths
 
 from conftest import write_csv
 
@@ -30,6 +35,8 @@ def make_login_context(paths, usernames):
 def test_tc2_valid_login(paths):
     ctx, out = make_login_context(paths, ["admin"])
     assert cli.login(ctx, password_fn=lambda prompt: "admin123") is True
+    assert ctx.user_role == "admin"
+    assert "Role: admin" in out
     assert "Login successful!" in out
 
 
@@ -53,6 +60,30 @@ def test_header_row_is_not_a_valid_login(paths):
 
 def test_unknown_user_is_rejected(paths):
     assert authenticate(paths.users, "ghost", "admin123") is False
+
+
+def test_authentication_returns_role_and_legacy_accounts_default_to_staff(
+    paths, tmp_path
+):
+    assert authenticate_user(paths.users, "admin", "admin123") == "admin"
+
+    legacy_users = tmp_path / "legacy-users.csv"
+    write_csv(
+        legacy_users,
+        ["Username", "Password"],
+        [["legacy", hash_password("legacy-password", iterations=1000)]],
+    )
+    assert authenticate_user(legacy_users, "legacy", "legacy-password") == "staff"
+
+
+def test_unknown_role_is_restricted_to_staff(paths, tmp_path):
+    users_file = tmp_path / "unknown-role.csv"
+    write_csv(
+        users_file,
+        USER_HEADERS,
+        [["user", hash_password("pw", iterations=1000), "superuser"]],
+    )
+    assert authenticate_user(users_file, "user", "pw") == "staff"
 
 
 def test_password_hashing_round_trip():
@@ -125,6 +156,24 @@ def test_invalid_menu_choice_is_reported_and_menu_continues(make_session):
     assert session.text.count("Invalid choice") == 3
 
 
+def test_role_menus_and_staff_write_access_are_restricted(make_session, paths):
+    assert set(cli.menu_for_role("admin")) == set(cli.MENU)
+    assert "1" not in cli.menu_for_role("manager")
+    assert "2" in cli.menu_for_role("manager")
+    assert "1" not in cli.menu_for_role("staff")
+    assert "2" not in cli.menu_for_role("staff")
+    assert "8" in cli.menu_for_role("staff")  # report export is read-only to source data
+
+    branches_before = paths.branches.read_text(encoding="utf-8")
+    session = make_session(["1", "9"])
+    session.context.user_role = "staff"
+    cli.run_menu(session.context)
+
+    assert "Access denied. Your role cannot use that option." in session.output
+    assert "1. Add a New Branch" not in session.output
+    assert paths.branches.read_text(encoding="utf-8") == branches_before
+
+
 def test_tc9_and_tc10_menu_drives_add_commands(make_session, paths):
     session = make_session(
         ["1", "B002", "Second", "Kandy", "2", "B002", "P001", "500", "9"]
@@ -166,7 +215,11 @@ def test_main_creates_missing_files_and_explains_when_no_users(tmp_path, capsys)
 def test_main_end_to_end(tmp_path, monkeypatch, capsys):
     paths = DataPaths(tmp_path)
     cli.initialise_data_files(paths)
-    write_csv(paths.users, ["Username", "Password"], [["admin", hash_password("pw", iterations=1000)]])
+    write_csv(
+        paths.users,
+        USER_HEADERS,
+        [["admin", hash_password("pw", iterations=1000), "admin"]],
+    )
     inputs = iter(["admin", "6", "", "", "9"])
     monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
     monkeypatch.setattr(cli.getpass, "getpass", lambda prompt="": "pw")
@@ -181,7 +234,11 @@ def test_main_end_to_end(tmp_path, monkeypatch, capsys):
 def test_main_exits_cleanly_on_end_of_input(tmp_path, monkeypatch, capsys):
     paths = DataPaths(tmp_path)
     cli.initialise_data_files(paths)
-    write_csv(paths.users, ["Username", "Password"], [["admin", hash_password("pw", iterations=1000)]])
+    write_csv(
+        paths.users,
+        USER_HEADERS,
+        [["admin", hash_password("pw", iterations=1000), "admin"]],
+    )
 
     def raise_eof(prompt=""):
         raise EOFError

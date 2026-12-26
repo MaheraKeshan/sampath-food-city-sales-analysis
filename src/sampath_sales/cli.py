@@ -8,7 +8,7 @@ import sys
 from typing import Callable, Dict, List, Optional, Tuple
 
 from sampath_sales import __version__
-from sampath_sales.auth import authenticate, has_users
+from sampath_sales.auth import DEFAULT_ROLE, VALID_ROLES, authenticate_user, has_users
 from sampath_sales.commands import (
     AddBranchCommand,
     AddSaleCommand,
@@ -78,6 +78,20 @@ MENU: Dict[str, Tuple[str, MenuBuilder]] = {
     "8": ("Export a Sales Report to CSV", ExportReportCommand),
 }
 
+ROLE_MENU_KEYS = {
+    "admin": set(MENU),
+    "manager": set(MENU) - {"1"},
+    "staff": set(MENU) - {"1", "2"},
+}
+
+
+def menu_for_role(role: str) -> Dict[str, Tuple[str, MenuBuilder]]:
+    """Return only menu actions allowed to the user's role."""
+    if role not in VALID_ROLES:
+        role = DEFAULT_ROLE
+    allowed = ROLE_MENU_KEYS[role]
+    return {key: item for key, item in MENU.items() if key in allowed}
+
 
 def initialise_data_files(paths: DataPaths) -> None:
     """Create any missing CSV file with its header row."""
@@ -94,8 +108,11 @@ def login(ctx: AppContext, password_fn: Optional[Callable[[str], str]] = None) -
     for _ in range(MAX_LOGIN_ATTEMPTS):
         username = ctx.ask("Enter username: ")
         password = password_fn("Enter password: ")
-        if authenticate(ctx.paths.users, username, password):
+        role = authenticate_user(ctx.paths.users, username, password)
+        if role is not None:
+            ctx.user_role = role
             ctx.say("Login successful!")
+            ctx.say(f"Role: {role}")
             return True
         ctx.say("Invalid credentials. Please try again.")
     ctx.say("Too many failed attempts.")
@@ -103,24 +120,28 @@ def login(ctx: AppContext, password_fn: Optional[Callable[[str], str]] = None) -
 
 
 def print_menu(ctx: AppContext) -> None:
-    ctx.say("\n===== Main Menu =====")
-    for key, (label, _) in MENU.items():
+    ctx.say(f"\n===== Main Menu ({ctx.user_role}) =====")
+    for key, (label, _) in menu_for_role(ctx.user_role).items():
         ctx.say(f"{key}. {label}")
     ctx.say(f"{LOGOUT_KEY}. Log out")
 
 
 def run_menu(ctx: AppContext) -> None:
-    """Show the menu until the user logs out."""
+    """Show only role-authorized actions until the user logs out."""
     while True:
         print_menu(ctx)
         choice = ctx.ask(f"Enter your choice (1-{LOGOUT_KEY}): ")
         if choice == LOGOUT_KEY:
             ctx.say("Logged out.")
             return
+        visible_menu = menu_for_role(ctx.user_role)
         if choice not in MENU:
             ctx.say(f"Invalid choice. Please enter a number between 1 and {LOGOUT_KEY}.")
             continue
-        _, build = MENU[choice]
+        if choice not in visible_menu:
+            ctx.say("Access denied. Your role cannot use that option.")
+            continue
+        _, build = visible_menu[choice]
         build(ctx).execute()
 
 
