@@ -21,6 +21,7 @@ from sampath_sales.config import (
     DataPaths,
 )
 from sampath_sales.data_loader import DataLoaderFactory
+from sampath_sales.maintenance import audit_data, create_backup
 from sampath_sales.reporting import export_csv_report
 from sampath_sales.storage import append_rows, update_csv_row
 
@@ -510,3 +511,43 @@ class DetailedSalesReportsCommand(Command):
         for rank, (branch_id, total) in enumerate(ranked, start=1):
             name = branches.get(branch_id, "Unknown branch")
             ctx.say(f"{rank}. {branch_id} - {name}: {format_lkr(total)}")
+
+
+class DataMaintenanceCommand(Command):
+    """Run a data-quality audit or create a timestamped CSV backup."""
+
+    def execute(self) -> None:
+        ctx = self.context
+        ctx.say("\n===== Data Maintenance =====")
+        ctx.say("1. Audit CSV data")
+        ctx.say("2. Back up all CSV data")
+        choice = ctx.ask("Choose an action (1-2): ")
+        if choice == "1":
+            self._audit()
+        elif choice == "2":
+            self._backup()
+        else:
+            ctx.say("Invalid maintenance action.")
+
+    def _audit(self) -> None:
+        ctx = self.context
+        report = audit_data(ctx.paths)
+        ctx.say(f"Rows scanned: {report.rows_scanned}")
+        if report.issue_count == 0:
+            ctx.say("Data audit passed. No issues found.")
+            return
+        ctx.say(f"Issues found: {report.issue_count}")
+        for issue in report.issues:
+            ctx.say(f"{issue.file_name}:{issue.row_number}: {issue.message}")
+        if report.details_truncated:
+            ctx.say("Additional issue details omitted after the display limit.")
+
+    def _backup(self) -> None:
+        ctx = self.context
+        backup_root = ctx.ask("Backup folder [backups]: ") or "backups"
+        try:
+            backup_path = create_backup(ctx.paths, backup_root)
+        except (OSError, ValueError) as error:
+            ctx.say(f"Backup failed: {error}")
+            return
+        ctx.say(f"Backup created at {backup_path}")
