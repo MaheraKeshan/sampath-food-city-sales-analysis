@@ -8,7 +8,7 @@ import pytest
 
 from sampath_sales import analysis
 from sampath_sales.data_loader import CSVDataLoader, DataLoader, DataLoaderFactory
-from sampath_sales.storage import append_rows, ensure_csv
+from sampath_sales.storage import append_rows, ensure_csv, update_csv_row
 
 
 def test_factory_is_a_singleton():
@@ -83,6 +83,29 @@ def test_append_rows_creates_file_with_header(tmp_path):
     assert path.read_text().splitlines() == ["A,B", "1,2"]
 
 
+def test_update_csv_row_replaces_only_one_unique_record(tmp_path):
+    path = tmp_path / "products.csv"
+    path.write_text("Product ID,Product Name\nP1,Rice\nP2,Sugar\n", encoding="utf-8")
+
+    update_csv_row(path, "P2", ["P2", "Brown Sugar"], ["Product ID", "Product Name"])
+    assert path.read_text(encoding="utf-8").splitlines() == [
+        "Product ID,Product Name",
+        "P1,Rice",
+        "P2,Brown Sugar",
+    ]
+
+    original = path.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="not found"):
+        update_csv_row(path, "P9", ["P9", "Unknown"], ["Product ID", "Product Name"])
+    assert path.read_text(encoding="utf-8") == original
+
+    path.write_text(original + "P2,Duplicate\n", encoding="utf-8")
+    original = path.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="not unique"):
+        update_csv_row(path, "P2", ["P2", "Changed"], ["Product ID", "Product Name"])
+    assert path.read_text(encoding="utf-8") == original
+
+
 # --------------------------------------------------------------- analysis unit tests
 
 
@@ -119,6 +142,91 @@ def test_summaries_on_empty_input_are_safe():
 def test_median_of_even_count_is_mean_of_middle_pair():
     summary = analysis.price_summary([sale(amount=a) for a in (1, 2, 3, 10)], "P1")
     assert summary.median == 2.5
+
+
+def test_date_range_filters_are_inclusive_across_analyses():
+    sales = [
+        sale(amount=10, day=date(2024, 11, 30)),
+        sale(amount=20, day=date(2024, 12, 1)),
+        sale(amount=30, day=date(2024, 12, 2)),
+        sale(amount=40, day=date(2024, 12, 3)),
+    ]
+
+    branch = analysis.branch_sales_summary(
+        sales, "B1", start_date="2024-12-01", end_date="2024-12-02"
+    )
+    product = analysis.price_summary(sales, "P1", "2024-12-01", "2024-12-02")
+    total = analysis.total_summary(sales, "2024-12-01", "2024-12-02")
+    branches = analysis.branch_totals(
+        sales, ["B1", "B2"], start_date="2024-12-01", end_date="2024-12-02"
+    )
+
+    assert branch.amounts == [20, 30]
+    assert (branch.start_date, branch.end_date) == (
+        date(2024, 12, 1),
+        date(2024, 12, 2),
+    )
+    assert product.amounts == [20, 30]
+    assert total == analysis.TotalSummary(
+        2, 50.0, date(2024, 12, 1), date(2024, 12, 2)
+    )
+    assert branches == {"B1": 50.0, "B2": 0.0}
+
+
+def test_date_range_allows_one_sided_bounds_and_rejects_reversed_range():
+    sales = [sale(day=date(2024, 12, day)) for day in (1, 2, 3)]
+    assert analysis.total_summary(sales, end_date="2024-12-02").total == 20.0
+    assert analysis.total_summary(sales, start_date="2024-12-02").total == 20.0
+    with pytest.raises(ValueError, match="Start date"):
+        analysis.total_summary(sales, "2024-12-03", "2024-12-01")
+    with pytest.raises(ValueError, match="Invalid date range"):
+        analysis.total_summary(sales, "2024-13-01", "2024-12-31")
+
+
+def test_month_and_date_range_cannot_be_combined():
+    with pytest.raises(ValueError, match="either a month or a date range"):
+        analysis.branch_totals([], month="2024-12", start_date="2024-12-01")
+
+
+def test_branch_product_sales_ranks_revenue_within_inclusive_dates():
+    sales = [
+        sale(branch="B1", product="P1", amount=100, day=date(2024, 12, 1)),
+        sale(branch="B1", product="P2", amount=300, day=date(2024, 12, 2)),
+        sale(branch="B1", product="P2", amount=50, day=date(2024, 12, 3)),
+        sale(branch="B2", product="P3", amount=900, day=date(2024, 12, 2)),
+        sale(branch="B1", product="P4", amount=500, day=date(2024, 12, 4)),
+    ]
+
+    ranked = analysis.branch_product_sales(
+        sales, "B1", "2024-12-01", "2024-12-03"
+    )
+
+    assert [(item.product_id, item.transactions, item.total) for item in ranked] == [
+        ("P2", 2, 350),
+        ("P1", 1, 100),
+    ]
+    assert ranked[0].average == 175
+
+
+def test_sales_trend_groups_by_day_or_month_and_rejects_invalid_granularity():
+    sales = [
+        sale(amount=10, day=date(2024, 12, 1)),
+        sale(amount=20, day=date(2024, 12, 1)),
+        sale(amount=30, day=date(2025, 1, 1)),
+    ]
+
+    daily = analysis.sales_trend(sales, "day", "2024-12-01", "2024-12-31")
+    monthly = analysis.sales_trend(sales, "month")
+
+    assert [(item.period, item.transactions, item.total) for item in daily] == [
+        ("2024-12-01", 2, 30)
+    ]
+    assert [(item.period, item.total) for item in monthly] == [
+        ("2024-12", 30),
+        ("2025-01", 30),
+    ]
+    with pytest.raises(ValueError, match="day.*month"):
+        analysis.sales_trend(sales, "week")
 
 
 @pytest.mark.parametrize(

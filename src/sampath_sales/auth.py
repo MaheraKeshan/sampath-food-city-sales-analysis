@@ -11,8 +11,11 @@ from pathlib import Path
 from sampath_sales.data_loader import DataLoaderFactory
 
 _ALGORITHM = "pbkdf2_sha256"
+DISABLED_PASSWORD_PREFIX = "disabled$"
 _DEFAULT_ITERATIONS = 200_000
 _MAX_ITERATIONS = 1_000_000
+VALID_ROLES = {"admin", "manager", "staff"}
+DEFAULT_ROLE = "staff"
 
 
 def _valid_iterations(iterations: int) -> bool:
@@ -42,7 +45,9 @@ def hash_password(
 
 
 def verify_password(password: str, stored: str) -> bool:
-    """Check a password against a stored hash. Malformed hashes never match."""
+    """Check an active password hash; disabled accounts never authenticate."""
+    if stored.startswith(DISABLED_PASSWORD_PREFIX):
+        return False
     try:
         algorithm, iterations_text, salt_b64, hash_b64 = stored.split("$")
         if algorithm != _ALGORITHM:
@@ -60,13 +65,34 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
+def authenticate_user_rows(
+    rows, username: str, password: str
+) -> str | None:
+    """Authenticate against streamed user records and return a least-privilege role."""
+    for row in rows:
+        if len(row) >= 2 and row[0] == username:
+            if not verify_password(password, row[1]):
+                return None
+            role = row[2].strip().lower() if len(row) >= 3 else DEFAULT_ROLE
+            return role if role in VALID_ROLES else DEFAULT_ROLE
+    return None
+
+
+def authenticate_user(
+    users_file: str | Path, username: str, password: str
+) -> str | None:
+    """Return the authenticated user's role, or None when credentials are invalid.
+
+    Legacy two-column rows and unrecognized role values are restricted to the
+    read-only ``staff`` role instead of implicitly granting elevated access.
+    """
+    loader = DataLoaderFactory().create_loader(users_file)
+    return authenticate_user_rows(loader.iter_rows(), username, password)
+
+
 def authenticate(users_file: str | Path, username: str, password: str) -> bool:
     """Return True when the username exists and the password matches."""
-    loader = DataLoaderFactory().create_loader(users_file)
-    for row in loader.iter_rows():
-        if len(row) >= 2 and row[0] == username:
-            return verify_password(password, row[1])
-    return False
+    return authenticate_user(users_file, username, password) is not None
 
 
 def has_users(users_file: str | Path) -> bool:

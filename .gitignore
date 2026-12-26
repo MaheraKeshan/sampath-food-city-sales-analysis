@@ -27,5 +27,9 @@ Thumbs.db
 large_data/
 sales_data.csv
 
+# Local SQLite database and backup output
+data/sampath_sales.sqlite3
+backups/
+
 # Local driver binaries
 chromedriver*

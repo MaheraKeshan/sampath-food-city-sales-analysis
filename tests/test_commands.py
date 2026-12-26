@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import csv
+
 import pytest
 
 from sampath_sales import plots
 from sampath_sales.commands import (
     AddBranchCommand,
+    AddProductCommand,
     AddSaleCommand,
     AllBranchesMonthlySalesAnalysisCommand,
+    DetailedSalesReportsCommand,
+    ExportReportCommand,
     MonthlySalesAnalysisCommand,
     PriceAnalysisCommand,
     TotalSalesAmountAnalysisCommand,
+    UpdateProductCommand,
     WeeklySalesAnalysisCommand,
 )
 from sampath_sales.data_loader import CSVDataLoader
@@ -51,6 +57,75 @@ def test_add_branch_rejects_blank_fields(make_session, paths):
 
     assert len(read_rows(paths.branches)) == 1
     assert "required" in session.text
+
+
+def test_add_product_saves_a_new_product(make_session, paths):
+    session = make_session(["P006", "Yogurt"])
+    AddProductCommand(session.context).execute()
+
+    assert read_rows(paths.products)[-1] == ["P006", "Yogurt"]
+    assert "Product Yogurt added successfully." in session.text
+
+
+@pytest.mark.parametrize(
+    "inputs, expected_message",
+    [
+        (["P001", "Duplicate"], "already exists"),
+        (["P006", ""], "required"),
+        (["", "Yogurt"], "required"),
+    ],
+)
+def test_add_product_rejects_duplicate_or_blank_fields(
+    make_session, paths, inputs, expected_message
+):
+    before = read_rows(paths.products)
+    session = make_session(inputs)
+    AddProductCommand(session.context).execute()
+
+    assert read_rows(paths.products) == before
+    assert expected_message in session.text
+
+
+def test_update_product_changes_the_matching_catalog_row(make_session, paths):
+    session = make_session(["P001", "White Rice"])
+    UpdateProductCommand(session.context).execute()
+
+    assert read_rows(paths.products)[0] == ["P001", "White Rice"]
+    assert read_rows(paths.products)[1] == ["P002", "Sugar"]
+    assert "Product P001 updated to White Rice." in session.text
+
+
+@pytest.mark.parametrize(
+    "inputs, expected_message",
+    [
+        (["P999", "Unknown"], "Unknown Product ID"),
+        (["P001", ""], "required"),
+        (["", "Name"], "required"),
+    ],
+)
+def test_update_product_rejects_unknown_or_blank_values(
+    make_session, paths, inputs, expected_message
+):
+    before = read_rows(paths.products)
+    session = make_session(inputs)
+    UpdateProductCommand(session.context).execute()
+
+    assert read_rows(paths.products) == before
+    assert expected_message in session.text
+
+
+def test_update_product_rejects_duplicate_catalog_ids_without_changes(
+    make_session, paths
+):
+    with paths.products.open("a", encoding="utf-8") as product_file:
+        product_file.write("P001,Duplicate\n")
+    before = paths.products.read_text(encoding="utf-8")
+    session = make_session(["P001", "New Name"])
+
+    UpdateProductCommand(session.context).execute()
+
+    assert paths.products.read_text(encoding="utf-8") == before
+    assert "not unique" in session.text
 
 
 def test_tc4_add_sale_saves_row_with_todays_date(make_session, paths):
@@ -215,6 +290,133 @@ def test_all_branches_analysis_month_filter(make_session, add_sales):
     AllBranchesMonthlySalesAnalysisCommand(session.context, "2024-12").execute()
 
     assert "Branch ID: B001, Total Sales: 300.00 LKR" in session.output
+
+
+def test_detailed_reports_show_product_ranking_trends_and_branch_comparison(
+    make_session, add_sales
+):
+    add_sales(
+        [
+            ["B001", "P001", "100", "2024-12-01"],
+            ["B001", "P002", "300", "2024-12-01"],
+            ["B002", "P001", "200", "2024-12-02"],
+        ]
+    )
+
+    product_session = make_session(["1", "B001", "2024-12-01", "2024-12-01"])
+    DetailedSalesReportsCommand(product_session.context).execute()
+    product_rows = [
+        line
+        for line in product_session.output
+        if line.startswith(("1.", "2.")) and " - " in line
+    ]
+    assert "P002 - Sugar" in product_rows[0]
+    assert "P001 - Rice" in product_rows[1]
+    assert "300.00 LKR revenue" in product_session.text
+
+    trend_session = make_session(["2", "month", "2024-12-01", "2024-12-31"])
+    DetailedSalesReportsCommand(trend_session.context).execute()
+    assert "2024-12: 600.00 LKR across 3 sales" in trend_session.output
+
+    comparison_session = make_session(["3", "2024-12-01", "2024-12-31"])
+    DetailedSalesReportsCommand(comparison_session.context).execute()
+    first_rank = next(i for i, line in enumerate(comparison_session.output) if "B001" in line)
+    second_rank = next(i for i, line in enumerate(comparison_session.output) if "B002" in line)
+    assert first_rank < second_rank
+    assert "B001 - Main Branch: 400.00 LKR" in comparison_session.output[first_rank]
+
+
+def test_export_report_writes_filtered_total_csv_without_overwriting(
+    make_session, add_sales, tmp_path
+):
+    add_sales(
+        [
+            ["B001", "P001", "100", "2024-11-30"],
+            ["B001", "P001", "125.50", "2024-12-01"],
+            ["B002", "P002", "200", "2024-12-02"],
+            ["B001", "P001", "300", "2024-12-03"],
+        ]
+    )
+    output = tmp_path / "reports" / "network.csv"
+    session = make_session(["3", "2024-12-01", "2024-12-02", str(output)])
+
+    ExportReportCommand(session.context).execute()
+
+    with output.open(newline="", encoding="utf-8") as report:
+        rows = list(csv.DictReader(report))
+    assert rows == [
+        {
+            "Start Date": "2024-12-01",
+            "End Date": "2024-12-02",
+            "Transactions": "2",
+            "Total Sales (LKR)": "325.50",
+        }
+    ]
+    assert f"Report exported to {output}" in session.text
+
+
+def test_export_report_supports_branch_product_and_all_branch_summaries(
+    make_session, add_sales, tmp_path
+):
+    add_sales(
+        [
+            ["B001", "P001", "100", "2024-12-01"],
+            ["B001", "P001", "300", "2024-12-02"],
+        ]
+    )
+    branch_path = tmp_path / "branch.csv"
+    branch_session = make_session(["1", "B001", "", "", str(branch_path)])
+    ExportReportCommand(branch_session.context).execute()
+    with branch_path.open(newline="", encoding="utf-8") as report:
+        branch_rows = list(csv.DictReader(report))
+    assert branch_rows[0]["Transactions"] == "2"
+    assert branch_rows[0]["Total Sales (LKR)"] == "400.00"
+
+    product_path = tmp_path / "product.csv"
+    product_session = make_session(["2", "P001", "", "", str(product_path)])
+    ExportReportCommand(product_session.context).execute()
+    with product_path.open(newline="", encoding="utf-8") as report:
+        product_rows = list(csv.DictReader(report))
+    assert product_rows[0]["Median Sale (LKR)"] == "200.00"
+
+    branches_path = tmp_path / "all-branches-report.csv"
+    branches_session = make_session(["4", "", "", str(branches_path)])
+    ExportReportCommand(branches_session.context).execute()
+    with branches_path.open(newline="", encoding="utf-8") as report:
+        branches_rows = list(csv.DictReader(report))
+    assert branches_rows[0]["Branch ID"] == "B001"
+    assert branches_rows[0]["Total Sales (LKR)"] == "400.00"
+
+
+def test_export_report_refuses_to_overwrite_existing_file(make_session, tmp_path):
+    output = tmp_path / "keep.csv"
+    output.write_text("original data\n", encoding="utf-8")
+    session = make_session(["3", "", "", str(output)])
+
+    ExportReportCommand(session.context).execute()
+
+    assert output.read_text(encoding="utf-8") == "original data\n"
+    assert "Export failed" in session.text
+
+
+def test_export_report_rejects_bad_date_range_without_creating_file(make_session, tmp_path):
+    output = tmp_path / "invalid.csv"
+    session = make_session(["3", "2024-12-31", "2024-12-01", str(output)])
+
+    ExportReportCommand(session.context).execute()
+
+    assert not output.exists()
+    assert "Start date must be on or before end date" in session.text
+
+
+def test_export_report_requires_csv_extension(make_session, tmp_path):
+    output = tmp_path / "report.txt"
+    session = make_session(["3", "", "", str(output)])
+
+    ExportReportCommand(session.context).execute()
+
+    assert not output.exists()
+    assert ".csv extension" in session.text
 
 
 def test_malformed_sales_rows_are_skipped(make_session, add_sales, caplog):

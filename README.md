@@ -5,13 +5,13 @@
   <img src="https://img.shields.io/badge/CLI-Command--Line%20App-black?style=flat-square" alt="Command-line application"/>
   <img src="https://img.shields.io/badge/Matplotlib-Charts-11557C?style=flat-square" alt="Matplotlib"/>
   <img src="https://img.shields.io/badge/PBKDF2-Password%20Hashing-6BA81E?style=flat-square" alt="PBKDF2 password hashing"/>
-  <img src="https://img.shields.io/badge/CSV-Streaming%20Data%20Store-orange?style=flat-square" alt="CSV data store"/>
+  <img src="https://img.shields.io/badge/CSV%20%2B%20SQLite-Storage-orange?style=flat-square" alt="CSV and SQLite storage"/>
   <img src="https://img.shields.io/badge/Tests-Pytest-0A9EDC?style=flat-square&logo=pytest&logoColor=white" alt="Pytest"/>
   <img src="https://github.com/MaheraKeshan/sampath-food-city-sales-analysis/actions/workflows/tests.yml/badge.svg" alt="Tests workflow status"/>
   <img src="https://img.shields.io/badge/License-MIT-green?style=flat-square" alt="MIT license"/>
 </p>
 
-A secure, login-protected **command-line sales analysis system** for a supermarket network, built with **Python, the standard-library `csv` module, and Matplotlib**.
+A secure, login-protected sales analysis application for a supermarket network, with a **Python command-line interface and an optional PySide6 desktop GUI**, built on CSV/SQLite storage and Matplotlib.
 
 Managers can record branches and sales, then produce branch, product, weekly and network-wide analyses with charts. Data is streamed from disk, so the same code handles a 200-row demo file and a million-row dataset in a few megabytes of memory.
 
@@ -60,24 +60,37 @@ I built it as a personal project to practise object-oriented design and testing 
 
 ### 📊 Sales Analysis
 
-- **Branch analysis:** total and average sales for one branch, optionally limited to one `YYYY-MM` month, with a histogram.
-- **Product analysis:** average, maximum, minimum and median sale amount for a product, with a box plot.
+- **Branch analysis:** total and average sales for one branch over an inclusive date range, with a histogram.
+- **Product analysis:** average, maximum, minimum and median sale amount over an optional date range, with a box plot.
 - **Weekly analysis:** network sales for the current Monday-to-Sunday week, with total, average per day and average per sale.
-- **Total sales:** number of sales and their combined value.
-- **All branches:** per-branch totals (optionally for one month), including branches with no sales, with a bar chart.
+- **Total sales:** number and combined value of sales over an optional date range.
+- **All branches:** per-branch totals over an inclusive date range, including branches with no sales, with a bar chart.
+- **Detailed reports:** rank products by revenue within a branch, view daily/monthly network trends, and compare branches by sales total.
+- Dashboard date ranges compare revenue and transaction totals with the immediately preceding equal-length period.
+- Sales browsing supports text filtering and paging over the latest 5,000 valid rows; analytical reports stream the full dataset.
+- Leave either date bound blank for an open-ended range; leave both blank to include all dates.
+- Export branch, product, network-total, or all-branch summaries to a new CSV file.
+- Admin-only data audits flag malformed rows, duplicate IDs, unknown sales references, and legacy/invalid account roles.
+- Create timestamped backups and preview/restore validated CSV or SQLite backups; malformed schemas/row shapes are rejected before replacement.
+- A metadata-only `audit.jsonl` records account provisioning, password changes, role/status changes, catalog/sale maintenance, backups, and restores.
+- Optional SQLite storage persists data in one local database; on first use it imports the selected CSV files once, retaining CSV as the default backend.
 
 ### 📝 Data Entry
 
-- Add new branches (blank fields and duplicate IDs rejected).
-- Add new sales (branch and product must exist; amount must be a finite positive number; dated automatically).
-- Append-only writes, so existing records are never rewritten or lost.
+- Add new branches, products, and sales (blank fields and duplicate IDs rejected).
+- Add sales only for known branches and products; amounts must be finite and positive, and dates are set automatically.
+- New records are appended; product renames update the catalog atomically without changing historical sales rows.
 
 ### 🔐 Authentication
 
 - Username and password login with three attempts.
+- Only signed-in admins and managers can create accounts: admins can create staff, manager, or admin accounts; managers can create staff accounts only.
+- There is no public/self-registration portal; staff and other users cannot create accounts.
 - PBKDF2-HMAC-SHA256 salted password hashes; no plain-text passwords.
-- Hidden password entry.
+- Hidden password entry and self-service password change after current-password verification.
+- Admin account enable/disable and role changes; the last active administrator cannot be disabled or demoted.
 - Constant-time hash comparison.
+- Role-based permissions for administrators, managers and read-only staff.
 
 ### 📦 Large Dataset Handling
 
@@ -90,8 +103,9 @@ I built it as a personal project to practise object-oriented design and testing 
 ### ⚙️ Development
 
 - Layered, modular package under `src/`.
+- Optional PySide6 desktop workspace with dashboard, sales/catalog screens, reports, charts, audits, and backups.
 - Dependency injection for easy testing.
-- 64 automated tests with pytest.
+- 148 automated tests with pytest.
 - GitHub Actions workflow running the tests on Python 3.10 to 3.13.
 
 ---
@@ -101,8 +115,9 @@ I built it as a personal project to practise object-oriented design and testing 
 | Category | Technology |
 |---|---|
 | Programming Language | Python 3.10+ |
+| Desktop GUI | PySide6 / Qt Widgets (optional install extra) |
 | Charts | Matplotlib |
-| Data Storage | CSV files (standard-library `csv`) |
+| Data Storage | CSV files by default; optional SQLite (`sqlite3`, standard library) |
 | Statistics | Python `statistics` module |
 | Password Hashing | PBKDF2-HMAC-SHA256 (`hashlib`) |
 | Command-line Parsing | `argparse` |
@@ -110,7 +125,7 @@ I built it as a personal project to practise object-oriented design and testing 
 | Continuous Integration | GitHub Actions |
 | Version Control | Git and GitHub |
 
-The only runtime dependency is Matplotlib.
+Matplotlib is required for the analysis and charts; PySide6 is an optional dependency for the desktop GUI.
 
 ---
 
@@ -120,15 +135,20 @@ The application is layered so that each part has one job and depends only on the
 
 ```mermaid
 flowchart LR
-    CLI["cli.py<br/>login + menu"] --> CMD["commands.py<br/>Command pattern"]
-    CLI --> AUTH["auth.py<br/>password hashing"]
-    CMD --> ANA["analysis.py<br/>pure functions"]
+    CLI["cli.py<br/>terminal interface"] --> CMD["commands.py<br/>Command pattern"]
+    GUI["desktop_ui.py<br/>PySide6 / Qt Widgets"] --> APP["desktop_service.py<br/>in-process services"]
+    APP --> ANA["analysis.py<br/>pure functions"]
+    APP --> STORE["stores.py<br/>RowStore"]
+    APP --> AUTH["auth.py<br/>password hashing"]
+    CLI --> AUTH
+    CMD --> ANA
     CMD --> PLT["plots.py<br/>matplotlib charts"]
-    CMD --> LOAD["data_loader.py<br/>Factory + Singleton"]
-    CMD --> STO["storage.py<br/>append CSV rows"]
-    AUTH --> LOAD
-    LOAD --> CSV[("CSV files<br/>data/")]
-    STO --> CSV
+    CMD --> STORE["stores.py<br/>RowStore"]
+    CMD --> RPT["reporting.py<br/>CSV exports"]
+    AUTH --> STORE
+    STORE --> CSV[("CSV files<br/>default")]
+    STORE --> DB[("SQLite database<br/>optional")]
+    LOAD["data_loader.py<br/>CSV loader"] --> STORE
 ```
 
 ```mermaid
@@ -180,12 +200,18 @@ classDiagram
 
 | Component | Responsibility |
 |---|---|
-| `src/sampath_sales/cli.py` | Argument parsing, login loop and main menu |
-| `src/sampath_sales/commands.py` | `AppContext` and one `Command` class per menu action |
+| `src/sampath_sales/cli.py` | Argument parsing, login loop and terminal menu |
+| `src/sampath_sales/desktop.py` | PySide6 desktop application startup and storage selection |
+| `src/sampath_sales/desktop_ui.py` | Qt Widgets, dialogs, tables, reports, charts, and navigation |
+| `src/sampath_sales/desktop_service.py` | In-process use cases shared with desktop widgets, using existing analysis/storage/auth |
+| `src/sampath_sales/commands.py` | `AppContext` and one `Command` class per terminal menu action |
 | `src/sampath_sales/analysis.py` | Pure analysis functions and result objects (no I/O) |
 | `src/sampath_sales/plots.py` | Matplotlib charts, imported lazily |
 | `src/sampath_sales/data_loader.py` | `DataLoader`, `CSVDataLoader` and the singleton `DataLoaderFactory` |
-| `src/sampath_sales/storage.py` | Safe CSV creation and appending |
+| `src/sampath_sales/storage.py` | Safe CSV creation, appending, and atomic row updates |
+| `src/sampath_sales/stores.py` | Shared row-store interface with CSV and optional SQLite implementations |
+| `src/sampath_sales/reporting.py` | CSV report creation without overwrites, with spreadsheet-safe text |
+| `src/sampath_sales/maintenance.py` | Data integrity audit and timestamped CSV backup creation |
 | `src/sampath_sales/auth.py` | Password hashing, verification and authentication |
 | `src/sampath_sales/config.py` | File locations and CSV headers |
 | `scripts/generate_sample_data.py` | Sample and large-dataset generator |
@@ -274,6 +300,12 @@ For development and testing:
 python -m pip install -e ".[dev]"
 ```
 
+To include the optional desktop GUI as well:
+
+```bash
+python -m pip install -e ".[gui]"
+```
+
 ### 4. Start the Application
 
 ```bash
@@ -286,15 +318,31 @@ If the command is not found, run it as a module:
 python -m sampath_sales
 ```
 
-Sample data is included in `data/`. Log in with one of the demo accounts:
+Start the PySide6 desktop workspace (install `.[gui]` first):
 
-| Username | Password |
-|---|---|
-| `admin` | `admin123` |
-| `manager` | `password` |
-| `staff` | `123456` |
+```bash
+sampath-sales-desktop
+```
 
-These accounts exist for demonstration only. Replace `data/users.csv` before using the application for anything real (see [Security](#-security)).
+The desktop app accepts the same storage options, for example `sampath-sales-desktop --storage sqlite`. The bundled CSV data contains **no login accounts**. On first launch with an empty user store, the desktop presents a first-administrator setup form. From a terminal, the equivalent hidden-input bootstrap is `sampath-sales-desktop --setup-admin` (or `sampath-sales --setup-admin` for CLI users):
+
+```bash
+sampath-sales-desktop --setup-admin
+```
+
+This setup is allowed only while the selected user store is empty. There is no public registration or built-in/demo password. After setup, admins provision manager, admin, and staff accounts from the signed-in application.
+
+### Windows Portable Desktop Package
+
+On Windows with Python installed, build the portable onedir application from the repository:
+
+```powershell
+.\scripts\build_windows.ps1
+```
+
+Distribute the complete `dist/SampathSalesDesk/` folder (usually as a ZIP), not only the executable. On a packaged Windows launch, application data defaults to `%LOCALAPPDATA%\Sampath Food City\Sales Desk`; it is outside the package folder so replacing the application directory during an update does not remove users, catalogs, or sales. The app opens the first-admin setup form when this persistent store is empty. Users can override the storage directory with `--data-dir` or `SAMPATH_DATA_DIR`.
+
+A Windows CI workflow builds the package and smoke-tests the executable. Before each release, follow the clean-machine install, update, and data-retention procedure in [`docs/WINDOWS_RELEASE_CHECKLIST.md`](docs/WINDOWS_RELEASE_CHECKLIST.md).
 
 ### 5. Generate Fresh Data (Optional)
 
@@ -313,7 +361,10 @@ python scripts/generate_sample_data.py --rows 200
 | Option | Description |
 |---|---|
 | `--data-dir PATH` | Folder containing the four CSV files (default: `$SAMPATH_DATA_DIR`, otherwise `./data`) |
+| `--storage csv` or `--storage sqlite` | Storage backend (default: `csv`, preserving existing behavior) |
+| `--database PATH` | SQLite database path (only with `--storage sqlite`; default: `<data-dir>/sampath_sales.sqlite3`) |
 | `--no-plots` | Print results only; do not open chart windows |
+| `--setup-admin` | Interactively create the first administrator on an empty user store |
 | `--version` | Show the version and exit |
 | `-h`, `--help` | Show help |
 
@@ -323,6 +374,16 @@ python scripts/generate_sample_data.py --rows 200
 |---|---|---|
 | `SAMPATH_DATA_DIR` | `data` | Folder holding the CSV files, used when `--data-dir` is not given |
 | `MPLBACKEND` | Matplotlib default | Set to `Agg` to run on a machine with no display |
+
+Use the existing CSV files by default, or opt into SQLite explicitly:
+
+```bash
+sampath-sales --no-plots
+sampath-sales --storage sqlite --no-plots
+sampath-sales --storage sqlite --database ./private/sales.sqlite3 --no-plots
+```
+
+On first SQLite launch, the four CSV files in `--data-dir` (or the configured default directory) are imported once. Thereafter, SQLite is authoritative: additions and product updates are saved in the database, and later CSV edits are not re-imported. Backups from the SQLite maintenance menu contain a consistent database copy; CSV mode continues to back up the four CSV files. Keep database files private because they contain user credential hashes. The default local database path is Git-ignored.
 
 ### Data Generator Options
 
@@ -351,18 +412,23 @@ Each analysis takes a few seconds and peaks at roughly 30 MB of memory, because 
 
 ## 📖 Using the Application
 
-After logging in, the main menu appears:
+After logging in, users see only the menu actions allowed for their role. The full admin menu is:
 
 ```text
-===== Main Menu =====
+===== Main Menu (admin) =====
 1. Add a New Branch
 2. Add a New Sale
-3. Monthly Sales Analysis of a Specific Branch
-4. Price Analysis of a Specific Product
+3. Sales Analysis of a Specific Branch
+4. Product Sales Analysis
 5. Weekly Sales Analysis of Supermarket Network
-6. Analysis of Total Sales Amounts of Purchases
+6. Total Sales Analysis
 7. Sales Analysis of All Branches
-8. Log out
+8. Export a Sales Report to CSV
+9. Add a New Product
+10. Update a Product
+11. Detailed Sales Reports
+12. Data Audit and Backup
+13. Log out
 ```
 
 Close a chart window to return to the menu.
@@ -373,21 +439,29 @@ Close a chart window to return to the menu.
 |---|---|---|---|
 | 1 Add a New Branch | Branch ID, name, location | Confirmation | None |
 | 2 Add a New Sale | Branch ID, product ID, amount | Confirmation (date set to today) | None |
-| 3 Branch analysis | Branch ID, optional `YYYY-MM` | Total and average sales | Histogram |
-| 4 Product analysis | Product ID | Average, maximum, minimum, median | Box plot |
+| 3 Branch analysis | Branch ID, start date, end date | Total and average sales | Histogram |
+| 4 Product analysis | Product ID, start date, end date | Average, maximum, minimum, median | Box plot |
 | 5 Weekly analysis | None | Week range, total, average per day, average per sale | None |
-| 6 Total sales | None | Number of sales and total value | None |
-| 7 All branches | Optional `YYYY-MM` | Total per branch | Bar chart |
-| 8 Log out | None | Ends the session | None |
+| 6 Total sales | Start date, end date | Number of sales and total value | None |
+| 7 All branches | Start date, end date | Total per branch | Bar chart |
+| 8 Export report | Report type, optional ID, start date, end date, new CSV path | Writes a summary without overwriting existing files | None |
+| 9 Add a New Product | Product ID, product name | Confirmation | None |
+| 10 Update a Product | Product ID, new product name | Confirmation | None |
+| 11 Detailed reports | Report type, relevant ID/granularity, date range | Ranked product sales, daily/monthly trends, or branch comparison | None |
+| 12 Data audit and backup | Audit or backup; backup destination if selected | Data-quality findings or timestamped backup location | None |
+| 13 Log out | None | Ends the session | None |
 
 ### Example: Branch Analysis
 
-```text
-Enter your choice (1-8): 3
-Enter Branch ID: B001
-Enter month as YYYY-MM (leave blank for all dates): 2024-12
+Date filters are inclusive. Leave either bound blank for an open-ended range, or leave both blank for all dates.
 
-===== Monthly Sales Analysis - Branch B001 (2024-12) =====
+```text
+Enter your choice (1-13): 3
+Enter Branch ID: B001
+Enter start date YYYY-MM-DD (blank for no lower bound): 2024-12-01
+Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
+
+===== Sales Analysis - Branch B001 (2024-12-01 to 2024-12-31) =====
 Total Sales: 243,496.54 LKR
 Average Sales: 12,815.61 LKR
 ```
@@ -401,6 +475,61 @@ Maximum Price: 24,848.56 LKR
 Minimum Price: 188.29 LKR
 Median Price: 14,467.83 LKR
 ```
+
+### Example: Export a Network Total CSV
+
+```text
+Enter your choice (1-13): 8
+===== Export Sales Report =====
+1. One branch summary
+2. One product summary
+3. Network total summary
+4. Totals for all branches
+Choose report type (1-4): 3
+Enter start date YYYY-MM-DD (blank for no lower bound): 2024-12-01
+Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
+Enter new .csv report path: reports/december-total.csv
+Report exported to reports/december-total.csv
+```
+
+Exports create a new CSV file and refuse to overwrite an existing file.
+
+### Example: Product Revenue Ranking
+
+```text
+Enter your choice (1-13): 11
+===== Detailed Sales Reports =====
+1. Product revenue by branch
+2. Network sales trend
+3. Branch comparison
+Choose report type (1-3): 1
+Enter Branch ID: B001
+Enter start date YYYY-MM-DD (blank for no lower bound): 2024-12-01
+Enter end date YYYY-MM-DD (blank for no upper bound): 2024-12-31
+
+===== Product Revenue: Branch B001 (2024-12-01 to 2024-12-31) =====
+1. P001 - Rice: 30,000.00 LKR revenue, 4 sales, 7,500.00 LKR average
+2. P005 - Tea: 20,000.00 LKR revenue, 3 sales, 6,666.67 LKR average
+```
+
+### Example: Audit and Back Up Data
+
+```text
+Enter your choice (1-13): 12
+===== Data Maintenance =====
+1. Audit CSV data
+2. Back up all CSV data
+Choose an action (1-2): 1
+Rows scanned: 212
+Data audit passed. No issues found.
+
+Enter your choice (1-13): 12
+Choose an action (1-2): 2
+Backup folder [backups]:
+Backup created at backups/backup-20261226T000000000000Z
+```
+
+Backups include password hashes and other business data. Store them in a private, protected location.
 
 ### Example: Weekly Analysis
 
@@ -440,11 +569,11 @@ Unknown Product ID 'P999'. Nothing was saved.
 
 ## 💾 Data Management
 
-All data lives in four CSV files in the data folder. Missing files are created automatically with the correct header row.
+CSV is the default backend: data lives in four CSV files in the data folder, and missing files are created automatically with the correct header row. SQLite is available as an opt-in backend using the command-line options above. Its four tables mirror these CSV schemas; the first run seeds the database from CSV once, and subsequent reads and writes use SQLite.
 
 | File | Columns |
 |---|---|
-| `users.csv` | `Username, Password` (a PBKDF2-SHA256 hash, never plain text) |
+| `users.csv` | `Username, Password, Role` (PBKDF2-SHA256 hash and role: `admin`, `manager`, or `staff`) |
 | `branches.csv` | `Branch ID, Branch Name, Location` |
 | `products.csv` | `Product ID, Product Name` |
 | `sales.csv` | `Branch ID, Product ID, Amount Sold, Date` |
@@ -473,17 +602,13 @@ All data lives in four CSV files in the data folder. Missing files are created a
 
 ### How Writes Work
 
-New records are appended to the end of the file. The application never deletes and rewrites a data file, so an interruption cannot erase existing records.
+New branch, product, and sales records are appended to the end of their files. Product renames use an atomic replacement of `products.csv`; if an update fails, the previous catalog remains intact. Sales rows are never changed when a product is renamed.
 
-### Adding Products and Users
+### Adding Users
 
-There is no menu option for these yet. Add a product by appending a row to `products.csv`. To create a user, generate a hash with the helper in `auth.py`:
+There is no public registration portal. A user must already be signed in to manage accounts: admins can create `staff`, `manager`, and `admin` accounts, while managers can create `staff` accounts only. Staff users cannot access account provisioning. The UI limits the available roles and the service layer checks the acting user's role independently, so hiding or altering the UI is not sufficient to grant account-creation permissions. Usernames must be unique and match the documented format; passwords must be at least 12 characters and are PBKDF2-hashed before storage. Legacy two-column rows and invalid role names are treated as read-only `staff` accounts.
 
-```bash
-python -c "from sampath_sales.auth import hash_password; print(hash_password('your-password'))"
-```
-
-Then add a row `username,<hash>` to `users.csv`.
+When SQLite is selected, changing the CSV after its one-time import does not change database accounts.
 
 **Important:** back up your CSV files before bulk edits. The format is simple text, so any spreadsheet program can open them, but saving from some programs can change quoting or dates.
 
@@ -497,8 +622,17 @@ Then add a row `username,<hash>` to `users.csv`.
 - Plain-text passwords are never stored.
 - Hashes are compared in constant time.
 - Malformed stored hashes never match.
-- Password entry is hidden in the terminal.
+- Password entry is hidden in the terminal and desktop app.
 - Login allows three attempts, then exits.
+
+### Role-Based Access
+
+- `admin` can add branches, products, and sales, run analyses, export reports, and create users of any supported role.
+- `manager` can add sales, run analyses, export reports, and create `staff` accounts; managers cannot create managers or admins.
+- `staff` can run analyses and export reports, but cannot change source data or create user accounts.
+- There is no public registration portal; account creation is limited to authenticated admins and managers with the role limits above.
+- Legacy two-column user rows and unrecognized role values default to `staff` permissions.
+- The CLI hides unavailable actions and rejects attempts to select them directly.
 
 ### Input Handling
 
@@ -508,10 +642,10 @@ Then add a row `username,<hash>` to `users.csv`.
 
 ### Known Limitations
 
-- The demo accounts use deliberately weak passwords and are published in this README. **Replace them before any real use.**
-- Access control is all-or-nothing: every logged-in user can use every menu option.
-- CSV files are not encrypted, and there is no audit log of who changed what.
-- CSV storage is designed for a single user at a time; simultaneous writers could interleave rows.
+- The first administrator is created locally with `sampath-sales-desktop --setup-admin`; protect the machine and data directory because local file access can bypass application controls.
+- Roles are stored in the local selected data store. This is suitable for a local desktop application, not a trusted authorization boundary when users can edit the data files.
+- CSV files are not encrypted. A metadata-only audit log records account changes and maintenance actions; do not treat it as tamper-proof against users with filesystem access.
+- CSV storage is intended for a single active writer. SQLite transactions are preferable when more than one local application instance may write, but the application remains local rather than a hosted multi-user service.
 
 ---
 
@@ -541,21 +675,27 @@ $env:MPLBACKEND="Agg"; python -m pytest  # Windows PowerShell
 
 | File | Tests | Covers |
 |---|---|---|
-| `tests/test_commands.py` | 30 | Adding data, every analysis, validation, malformed rows, charts |
-| `tests/test_cli.py` | 16 | Login, password hashing, menu, full start-to-finish runs |
-| `tests/test_data_loader.py` | 18 | Factory, singleton, CSV loading, chunking, analysis functions, 100,000-row streaming |
+| `tests/test_commands.py` | 45 | Branch/product/sale entry, analyses, validation, CSV exports, detail reports, charts |
+| `tests/test_cli.py` | 24 | Login, roles, password hashing, menu, full start-to-finish runs including SQLite persistence |
+| `tests/test_data_loader.py` | 31 | Factory, singleton, CSV loading, chunking, ranking/trends, catalog updates, date and amount validation |
+| `tests/test_reporting.py` | 3 | CSV serialization, spreadsheet-safe text, and overwrite protection |
+| `tests/test_maintenance.py` | 6 | CSV headers, integrity findings, capped issue details, and backup copying |
+| `tests/test_stores.py` | 7 | CSV/SQLite user insertion and uniqueness plus import, persistence, backup, and path safety |
+| `tests/test_desktop_service.py` | 16 | Registration role limits, admin provisioning, password hashing, CRUD permissions, reports, and persistence |
+| `tests/test_desktop_cli.py` | 3 | Desktop launcher storage and database arguments |
 
 ### Test Coverage Areas
 
 - Login success, failure, lock-out and the header-row regression.
 - Password hashing, salting and malformed hashes.
 - Adding branches and sales, including every invalid-input case.
-- Branch, product, weekly, total and all-branches analyses, with boundary dates.
-- Month filtering and unknown branch or product handling.
+- Branch, product, weekly, total, all-branches, and detailed ranking/trend reports.
+- Month filtering, inclusive date boundaries, and unknown branch or product handling.
 - Skipped malformed rows and legacy date formats.
 - Persistence across sessions.
 - Chart functions (drawn on the non-interactive `Agg` backend, and checked to run only when enabled).
 - Factory extensibility and singleton behaviour.
+- Data audits for malformed rows, duplicate keys, and unknown references; backup integrity.
 - Streaming over 100,000 rows.
 
 Tests run against temporary folders with scripted input and a fixed date, so they never touch your real data, need no display, and give the same result every day.
@@ -583,14 +723,18 @@ The test files and coverage areas above document the current test plan and regre
 | Salted password hashing and login | Completed |
 | Streaming and chunked CSV loading | Completed |
 | Factory, Singleton and Command patterns | Completed |
-| Automated test suite (64 tests) | Completed |
+| Automated test suite (135 tests) | Completed |
 | Sample and large-dataset generator | Completed |
 | GitHub Actions CI | Completed |
-| Add-product and add-user menu options | Idea |
-| Export analysis results to CSV or PDF | Idea |
-| Date-range filters beyond a single month | Idea |
-| Role-based access (for example read-only staff) | Idea |
-| Database backend (SQLite or PostgreSQL) behind the existing loader interface | Idea |
+| Add and update product catalog through the menu | Completed |
+| Add-user menu option | Idea |
+| Export filtered summaries to CSV | Completed |
+| Inclusive date-range filters for sales analyses | Completed |
+| Role-based access for admin, manager, and read-only staff | Completed |
+| Product revenue rankings, sales trends, and branch comparisons | Completed |
+| CSV data audits and timestamped backups | Completed |
+| Optional SQLite storage backend behind the row-store interface | Completed |
+| PySide6 desktop GUI with in-process service layer | In progress |
 
 "Idea" items are possible next steps and have not been started.
 
