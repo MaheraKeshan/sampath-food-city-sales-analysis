@@ -38,6 +38,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="create the first administrator on an empty data store, then launch",
     )
+    parser.add_argument(
+        "--package-smoke-test",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
     args = parser.parse_args(argv)
     if args.database and args.storage != "sqlite":
         parser.error("--database can only be used with --storage sqlite")
@@ -46,6 +51,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.package_smoke_test:
+        try:
+            from sampath_sales.desktop_ui import APP_STYLE  # noqa: F401
+        except ImportError:
+            return 2
+        return 0
     data_override = args.data_dir
     if (
         data_override is None

@@ -29,9 +29,9 @@ jobs:
       - name: Smoke-test packaged executable
         shell: pwsh
         run: |
-          $exe = Resolve-Path "dist/SampathSalesDesk/SampathSalesDesk.exe"
-          & $exe --help
-          if ($LASTEXITCODE -ne 0) { throw "Packaged launcher --help failed with $LASTEXITCODE" }
+          $exe = (Resolve-Path "dist/SampathSalesDesk/SampathSalesDesk.exe").Path
+          $process = Start-Process -FilePath $exe -ArgumentList "--package-smoke-test" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Packaged GUI import smoke test failed with $($process.ExitCode)" }
           if (-not (Test-Path "dist/SampathSalesDesk/README.md")) { throw "README missing from package" }
           if (-not (Test-Path "dist/SampathSalesDesk/LICENSE")) { throw "LICENSE missing from package" }
 
