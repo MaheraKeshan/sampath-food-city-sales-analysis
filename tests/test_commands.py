@@ -9,12 +9,14 @@ import pytest
 from sampath_sales import plots
 from sampath_sales.commands import (
     AddBranchCommand,
+    AddProductCommand,
     AddSaleCommand,
     AllBranchesMonthlySalesAnalysisCommand,
     ExportReportCommand,
     MonthlySalesAnalysisCommand,
     PriceAnalysisCommand,
     TotalSalesAmountAnalysisCommand,
+    UpdateProductCommand,
     WeeklySalesAnalysisCommand,
 )
 from sampath_sales.data_loader import CSVDataLoader
@@ -54,6 +56,75 @@ def test_add_branch_rejects_blank_fields(make_session, paths):
 
     assert len(read_rows(paths.branches)) == 1
     assert "required" in session.text
+
+
+def test_add_product_saves_a_new_product(make_session, paths):
+    session = make_session(["P006", "Yogurt"])
+    AddProductCommand(session.context).execute()
+
+    assert read_rows(paths.products)[-1] == ["P006", "Yogurt"]
+    assert "Product Yogurt added successfully." in session.text
+
+
+@pytest.mark.parametrize(
+    "inputs, expected_message",
+    [
+        (["P001", "Duplicate"], "already exists"),
+        (["P006", ""], "required"),
+        (["", "Yogurt"], "required"),
+    ],
+)
+def test_add_product_rejects_duplicate_or_blank_fields(
+    make_session, paths, inputs, expected_message
+):
+    before = read_rows(paths.products)
+    session = make_session(inputs)
+    AddProductCommand(session.context).execute()
+
+    assert read_rows(paths.products) == before
+    assert expected_message in session.text
+
+
+def test_update_product_changes_the_matching_catalog_row(make_session, paths):
+    session = make_session(["P001", "White Rice"])
+    UpdateProductCommand(session.context).execute()
+
+    assert read_rows(paths.products)[0] == ["P001", "White Rice"]
+    assert read_rows(paths.products)[1] == ["P002", "Sugar"]
+    assert "Product P001 updated to White Rice." in session.text
+
+
+@pytest.mark.parametrize(
+    "inputs, expected_message",
+    [
+        (["P999", "Unknown"], "Unknown Product ID"),
+        (["P001", ""], "required"),
+        (["", "Name"], "required"),
+    ],
+)
+def test_update_product_rejects_unknown_or_blank_values(
+    make_session, paths, inputs, expected_message
+):
+    before = read_rows(paths.products)
+    session = make_session(inputs)
+    UpdateProductCommand(session.context).execute()
+
+    assert read_rows(paths.products) == before
+    assert expected_message in session.text
+
+
+def test_update_product_rejects_duplicate_catalog_ids_without_changes(
+    make_session, paths
+):
+    with paths.products.open("a", encoding="utf-8") as product_file:
+        product_file.write("P001,Duplicate\n")
+    before = paths.products.read_text(encoding="utf-8")
+    session = make_session(["P001", "New Name"])
+
+    UpdateProductCommand(session.context).execute()
+
+    assert paths.products.read_text(encoding="utf-8") == before
+    assert "not unique" in session.text
 
 
 def test_tc4_add_sale_saves_row_with_todays_date(make_session, paths):

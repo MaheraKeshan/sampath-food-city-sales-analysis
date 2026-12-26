@@ -8,7 +8,7 @@ import pytest
 
 from sampath_sales import analysis
 from sampath_sales.data_loader import CSVDataLoader, DataLoader, DataLoaderFactory
-from sampath_sales.storage import append_rows, ensure_csv
+from sampath_sales.storage import append_rows, ensure_csv, update_csv_row
 
 
 def test_factory_is_a_singleton():
@@ -81,6 +81,29 @@ def test_append_rows_creates_file_with_header(tmp_path):
     path = tmp_path / "new" / "f.csv"
     append_rows(path, [["1", "2"]], ["A", "B"])
     assert path.read_text().splitlines() == ["A,B", "1,2"]
+
+
+def test_update_csv_row_replaces_only_one_unique_record(tmp_path):
+    path = tmp_path / "products.csv"
+    path.write_text("Product ID,Product Name\nP1,Rice\nP2,Sugar\n", encoding="utf-8")
+
+    update_csv_row(path, "P2", ["P2", "Brown Sugar"], ["Product ID", "Product Name"])
+    assert path.read_text(encoding="utf-8").splitlines() == [
+        "Product ID,Product Name",
+        "P1,Rice",
+        "P2,Brown Sugar",
+    ]
+
+    original = path.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="not found"):
+        update_csv_row(path, "P9", ["P9", "Unknown"], ["Product ID", "Product Name"])
+    assert path.read_text(encoding="utf-8") == original
+
+    path.write_text(original + "P2,Duplicate\n", encoding="utf-8")
+    original = path.read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match="not unique"):
+        update_csv_row(path, "P2", ["P2", "Changed"], ["Product ID", "Product Name"])
+    assert path.read_text(encoding="utf-8") == original
 
 
 # --------------------------------------------------------------- analysis unit tests
